@@ -1,0 +1,19 @@
+{
+    "name": "SfmStudio.Free",
+    "rootNamespace": "",
+    "references": [
+        "MdlUnityImporter.Runtime",
+        "SfmStudio.Runtime"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": true,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
