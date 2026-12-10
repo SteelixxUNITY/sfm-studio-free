@@ -86,6 +86,18 @@ namespace MdlUnityImporter
             Apply(true);
         }
 
+        /// <summary>Every receiver samples again on the next frame (after the map's ambient settings changed).</summary>
+        public static void RefreshAll()
+        {
+            for (int i = DynamicReceivers.Count - 1; i >= 0; i--)
+            {
+                SourceBspAmbientReceiver r = DynamicReceivers[i];
+                if (r == null) { DynamicReceivers.RemoveAt(i); continue; }
+                r.applied = false;
+                r.lastSample.Clear();
+            }
+        }
+
         private static void RefreshDynamic(Camera camera)
         {
             for (int i = DynamicReceivers.Count - 1; i >= 0; i--)

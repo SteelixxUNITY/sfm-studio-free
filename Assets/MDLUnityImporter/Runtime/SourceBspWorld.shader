@@ -68,6 +68,7 @@ Shader "Source/BSP World"
             }
             fixed4 _Color, _Color2;
             half _HasBlend, _HasModulate, _LightmapScale, _SelfIllum, _Cutoff, _Mode;
+            float4 _SourceBspWorldGrade; // global
 
             struct appdata
             {
@@ -122,6 +123,8 @@ Shader "Source/BSP World"
                 if (_Mode > 0.5 && _Mode < 1.5) clip(albedo.a - _Cutoff);
 
                 half3 light = tex2D(_Lightmap, i.uv2.xy).rgb * _LightmapScale;
+                // Map Lighting (SourceBspLightingController): live lightmap brightness and tint; w = 0 when unused.
+                if (_SourceBspWorldGrade.w > 0.5) light *= _SourceBspWorldGrade.rgb;
                 half3 color = albedo.rgb * light;
                 color = lerp(color, albedo.rgb, _SelfIllum * albedo.a);
                 fixed4 result = fixed4(color, _Mode > 1.5 ? albedo.a : 1);

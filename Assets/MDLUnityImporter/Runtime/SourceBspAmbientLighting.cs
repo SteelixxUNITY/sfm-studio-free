@@ -54,6 +54,9 @@ namespace MdlUnityImporter
         private void OnEnable() { if (!Active.Contains(this)) Active.Add(this); }
         private void OnDisable() { Active.Remove(this); }
 
+        // Editing intensity / boost in the inspector re-lights every prop and character straight away.
+        private void OnValidate() { SourceBspAmbientReceiver.RefreshAll(); }
+
         /// <summary>The map ambient that should light a point: the map it is inside, else the first active one.</summary>
         public static SourceBspAmbientLighting Find(Vector3 worldPosition)
         {

@@ -268,6 +268,7 @@ Shader "Source/SourceGeneric"
         half _VertexColor;
         half _SourceStaticLighting;
         half _SourceAmbientCube;
+        float4 _SourceBspWorldGrade; // global, Map Lighting: lightmap brightness / tint (w = 0: unused)
         float4 _SourceAmbientPX, _SourceAmbientNX, _SourceAmbientPY, _SourceAmbientNY, _SourceAmbientPZ, _SourceAmbientNZ;
 
         // Source's ambient cube shading for a Unity world normal (Unity (x, y, z) = Source (-y, z, x)).
@@ -876,7 +877,7 @@ Shader "Source/SourceGeneric"
                 return half4(0.0, 0.0, 0.0, s.Alpha);
                 #else
                 gi.light.color = half3(0.0, 0.0, 0.0);
-                gi.indirect.diffuse = s.SfmBaked;
+                gi.indirect.diffuse = s.SfmBaked * (_SourceBspWorldGrade.w > 0.5 ? _SourceBspWorldGrade.rgb : half3(1.0, 1.0, 1.0));
                 #endif
             }
             if (_SFMShading > 0.5)
