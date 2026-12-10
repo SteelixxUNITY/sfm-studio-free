@@ -1248,7 +1248,7 @@ namespace MdlUnityImporter
             {
                 string candidate = candidates[i].Replace('\\', '/');
                 string absolute = Path.Combine(projectRoot, candidate.Replace('/', Path.DirectorySeparatorChar));
-                if (File.Exists(absolute)) return candidate;
+                if (File.Exists(absolute)) return SourceMaterialImportUtility.OnDiskAssetPath(candidate) ?? candidate;
             }
             return null;
         }

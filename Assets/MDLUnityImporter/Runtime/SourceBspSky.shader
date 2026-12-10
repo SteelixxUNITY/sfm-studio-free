@@ -11,6 +11,11 @@ Shader "Source/BSP Sky"
         _Tint ("Tint", Color) = (1,1,1,1)
         _Exposure ("Exposure", Range(0, 8)) = 1
         _Rotation ("Rotation", Range(0, 360)) = 0
+        [HideInInspector] _ZWrite ("Depth Write", Float) = 1
+        // Live 3D skybox: the sky brushes write depth AT THE FAR PLANE. That still hides the camera's skybox
+        // (drawn after opaques wherever depth is empty - the black void would paint over the sky), while the
+        // scaled-up 3D skybox room, closer than the far plane, draws in front of them.
+        [HideInInspector] _FarDepth ("Depth At Far Plane (live 3D skybox)", Float) = 0
         [HideInInspector] _BoundsMin ("Map Bounds Min (w = 1: only inside)", Vector) = (0,0,0,0)
         [HideInInspector] _BoundsMax ("Map Bounds Max", Vector) = (0,0,0,0)
     }
@@ -19,7 +24,7 @@ Shader "Source/BSP Sky"
     {
         Tags { "RenderType"="Opaque" "Queue"="Geometry+1" "VRCFallback"="Hidden" }
         Cull Back
-        ZWrite On
+        ZWrite [_ZWrite]
 
         Pass
         {
@@ -70,22 +75,33 @@ Shader "Source/BSP Sky"
                 return float2(0.5, 1.0) - float2(longitude, latitude) * float2(0.5 / UNITY_PI, 1.0 / UNITY_PI);
             }
 
-            fixed4 frag(v2f i) : SV_Target
+            half _FarDepth;
+
+            fixed4 frag(v2f i, out float depth : SV_Depth) : SV_Target
             {
                 // Like Source: the sky only exists while you are inside the map. From outside, the far
                 // sky walls would face the camera, so they are dropped and the void shows instead.
                 if (_BoundsMin.w > 0.5 && (any(i.objectCamera < _BoundsMin.xyz) || any(i.objectCamera > _BoundsMax.xyz))) discard;
                 float3 direction = i.objectPos - i.objectCamera;
-                float angle = radians(_Rotation);
+                // RenderTexture.ConvertToEquirect puts its forward direction a quarter turn from where the panoramic
+                // lookup below expects it: +270 degrees lines the baked sky up with the map's real 2D skybox (measured:
+                // per-pixel error 0.06 at 270, ~2.0 at 0, 90 and 180). _Rotation stays a user offset on top.
+                float angle = radians(_Rotation + 270.0);
                 float s, c;
                 sincos(angle, s, c);
                 direction.xz = float2(c * direction.x - s * direction.z, s * direction.x + c * direction.z);
                 // Level 0 only: the panorama has no mips, and this avoids a seam where longitude wraps.
                 half3 color = tex2Dlod(_SkyTex, float4(RadialCoords(direction), 0, 0)).rgb;
+                #if defined(UNITY_REVERSED_Z)
+                depth = _FarDepth > 0.5 ? 1e-6 : i.pos.z;
+                #else
+                depth = _FarDepth > 0.5 ? 1.0 - 1e-6 : i.pos.z;
+                #endif
                 return fixed4(color * _Tint.rgb * _Exposure, 1);
             }
             ENDCG
         }
     }
     Fallback Off
+    CustomEditor "MdlUnityImporter.SourceBspShaderGUI"
 }

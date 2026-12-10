@@ -14,7 +14,7 @@ using UnityEngine.Rendering;
 namespace MdlUnityImporter
 {
     /// <summary>Imports Source 1 KeyValues VMT materials, including six-sided skybox materials.</summary>
-    [ScriptedImporter(13, "vmt")] // 13: Water -> refract + DuDv flow. 12: SFM picks the <shader>_hdr_dx9/_dx9 fallback block; $envmapcontrast/saturation
+    [ScriptedImporter(14, "vmt")] // 14: texture paths resolved in on-disk case + import textures first (white props). 13: Water -> refract + DuDv flow. 12: SFM picks the <shader>_hdr_dx9/_dx9 fallback block; $envmapcontrast/saturation
     public sealed class SourceVmtImporter : ScriptedImporter
     {
         public override void OnImportAsset(AssetImportContext context)
@@ -1042,7 +1042,9 @@ namespace MdlUnityImporter
         if (string.IsNullOrWhiteSpace(sourceName)) return null;
         string textureAssetPath = FindVtfPath(context.assetPath, sourceName);
         if (string.IsNullOrEmpty(textureAssetPath)) return null;
-        context.DependsOnSourceAsset(textureAssetPath);
+        // DependsOnArtifact (not just the source file): Unity imports the texture BEFORE this VMT, so a texture
+        // copied in the same batch is loadable here instead of coming back null (a white material).
+        context.DependsOnArtifact(textureAssetPath);
         return AssetDatabase.LoadAssetAtPath<Texture2D>(textureAssetPath);
     }
 
@@ -1095,7 +1097,7 @@ namespace MdlUnityImporter
         {
             string candidate = candidates[i].Replace('\\', '/');
             string absolute = Path.Combine(projectRoot, candidate.Replace('/', Path.DirectorySeparatorChar));
-            if (File.Exists(absolute)) return candidate;
+            if (File.Exists(absolute)) return SourceMaterialImportUtility.OnDiskAssetPath(candidate) ?? candidate;
             string resolved = ResolveCaseInsensitivePath(absolute);
             if (!string.IsNullOrEmpty(resolved))
                 return resolved.Substring(projectRoot.Length + 1).Replace('\\', '/');

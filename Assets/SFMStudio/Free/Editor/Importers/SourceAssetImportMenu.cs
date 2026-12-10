@@ -162,6 +162,38 @@ namespace MdlUnityImporter
             "$basetexture3", "$basetexture4"
         };
 
+        /// <summary>
+        /// The project-relative asset path with every folder / file name in the case it really has on disk, or
+        /// null when it does not exist. Windows' File.Exists ignores case but Unity's AssetDatabase does not: a VMT
+        /// naming "models/props_c17/x" when the folder is "Models" loads null (a white material) unless the path
+        /// handed to LoadAssetAtPath has the on-disk case.
+        /// </summary>
+        public static string OnDiskAssetPath(string assetPath)
+        {
+            if (string.IsNullOrEmpty(assetPath)) return null;
+            string projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
+            string[] parts = assetPath.Replace('\\', '/').Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries);
+            string current = projectRoot;
+            for (int i = 0; i < parts.Length; i++)
+            {
+                string match = null;
+                try
+                {
+                    foreach (string entry in Directory.EnumerateFileSystemEntries(current))
+                    {
+                        string name = Path.GetFileName(entry);
+                        if (string.Equals(name, parts[i], StringComparison.Ordinal)) { match = name; break; }
+                        if (match == null && string.Equals(name, parts[i], StringComparison.OrdinalIgnoreCase)) match = name;
+                    }
+                }
+                catch { return null; }
+                if (match == null) return null;
+                parts[i] = match;
+                current = Path.Combine(current, match);
+            }
+            return string.Join("/", parts);
+        }
+
         public static bool ConvertVtfToPng(string sourceVtfPath, string destinationPngPath)
         {
             return ConvertVtfToPng(sourceVtfPath, destinationPngPath, null);
@@ -543,6 +575,7 @@ namespace MdlUnityImporter
                     existing.name = Path.GetFileNameWithoutExtension(normalizedVmtPath);
                     EditorUtility.SetDirty(existing);
                 }
+                else FillMissingTextures(existing, importedMaterial);
                 return materialAssetPath;
             }
 
@@ -570,6 +603,25 @@ namespace MdlUnityImporter
         }
 
         /// <summary>Creates a standalone editable .mat from an imported MDL material without replacing existing edits.</summary>
+        /// <summary>
+        /// Repairs an editable material whose textures did not resolve when it was made (it showed white): only
+        /// EMPTY texture slots are filled from the VMT import, so hand-made edits are never overwritten.
+        /// </summary>
+        private static void FillMissingTextures(Material existing, Material imported)
+        {
+            if (existing == null || imported == null || existing.shader != imported.shader) return;
+            bool changed = false;
+            foreach (string property in imported.GetTexturePropertyNames())
+            {
+                if (!existing.HasProperty(property) || existing.GetTexture(property) != null) continue;
+                Texture texture = imported.GetTexture(property);
+                if (texture == null) continue;
+                existing.SetTexture(property, texture);
+                changed = true;
+            }
+            if (changed) EditorUtility.SetDirty(existing);
+        }
+
         public static string EnsureEditableMaterialAsset(Material sourceMaterial, string materialAssetPath)
         {
             if (sourceMaterial == null || string.IsNullOrEmpty(materialAssetPath))

@@ -100,6 +100,18 @@ Shader "Source/SourceGeneric"
         [HideInInspector] _PhongAlbedoTint ("Phong Albedo Tint", Float) = 0
         [HideInInspector] _HalfLambert ("Half Lambert", Float) = 0
         [HideInInspector] _VertexColor ("Use Vertex Color", Float) = 0
+        // Set per renderer (SourceBspAmbientReceiver) on a map's static props: the vertex colour holds VRAD's baked
+        // per-vertex lighting (sp_hdr_N.vhv), used as the prop's whole diffuse light like Source's vertex-lit props.
+        [HideInInspector] _SourceStaticLighting ("Static Prop Baked Lighting", Float) = 0
+        // Set per renderer (SourceBspAmbientReceiver): the map's ambient cube where the model stands, evaluated like
+        // Source (sum of n_i^2 * cube side), replacing Unity's flat scene ambient. Order: Source +X -X +Y -Y +Z -Z.
+        [HideInInspector] _SourceAmbientCube ("Map Ambient Cube", Float) = 0
+        [HideInInspector] _SourceAmbientPX ("Ambient +X", Vector) = (0,0,0,0)
+        [HideInInspector] _SourceAmbientNX ("Ambient -X", Vector) = (0,0,0,0)
+        [HideInInspector] _SourceAmbientPY ("Ambient +Y", Vector) = (0,0,0,0)
+        [HideInInspector] _SourceAmbientNY ("Ambient -Y", Vector) = (0,0,0,0)
+        [HideInInspector] _SourceAmbientPZ ("Ambient +Z", Vector) = (0,0,0,0)
+        [HideInInspector] _SourceAmbientNZ ("Ambient -Z", Vector) = (0,0,0,0)
         [HideInInspector] _VertexAlpha ("Use Vertex Alpha", Float) = 0
         [HideInInspector] _RimLight ("Rim Light Enabled", Float) = 0
         [HideInInspector] _SourceTextureRotation ("Base Texture Rotation", Float) = 0
@@ -254,6 +266,19 @@ Shader "Source/SourceGeneric"
         half _EnvMapContrast;
         half _EnvMapSaturation;
         half _VertexColor;
+        half _SourceStaticLighting;
+        half _SourceAmbientCube;
+        float4 _SourceAmbientPX, _SourceAmbientNX, _SourceAmbientPY, _SourceAmbientNY, _SourceAmbientPZ, _SourceAmbientNZ;
+
+        // Source's ambient cube shading for a Unity world normal (Unity (x, y, z) = Source (-y, z, x)).
+        half3 SourceAmbientCubeAt(half3 unityNormal)
+        {
+            half3 n = half3(unityNormal.z, -unityNormal.x, unityNormal.y);
+            half3 sq = n * n;
+            return sq.x * (n.x >= 0 ? _SourceAmbientPX.rgb : _SourceAmbientNX.rgb)
+                 + sq.y * (n.y >= 0 ? _SourceAmbientPY.rgb : _SourceAmbientNY.rgb)
+                 + sq.z * (n.z >= 0 ? _SourceAmbientPZ.rgb : _SourceAmbientNZ.rgb);
+        }
         half _VertexAlpha;
         half _RimLight;
         half _RimLightExponent;
@@ -303,6 +328,7 @@ Shader "Source/SourceGeneric"
             half SfmExponent;   // Source phong exponent
             half3 SfmSpecTint;  // Source specular tint: $phongtint, or the albedo tint from the exponent map
             half3 SfmSelfIllum; // Source self-illum mask per channel (0..1)
+            half3 SfmBaked;     // map static prop: baked vertex lighting (linear), when _SourceStaticLighting is on
         };
 
         // Premultiplied only while the material really blends with One (other tools may reset it).
@@ -480,7 +506,7 @@ Shader "Source/SourceGeneric"
             else
                 baseColor.rgb *= modulation;
             baseColor.a *= _Color.a;
-            baseColor.rgb *= lerp(1.0, IN.color.rgb, saturate(_VertexColor));
+            baseColor.rgb *= lerp(1.0, IN.color.rgb, _SourceStaticLighting > 0.5 ? 0.0 : saturate(_VertexColor)); // baked prop light is not a tint
             baseColor.a *= lerp(1.0, IN.color.a, saturate(_VertexAlpha));
 
             if (_Mode > 0.5 && _Mode < 1.5)
@@ -632,6 +658,7 @@ Shader "Source/SourceGeneric"
             o.SfmExponent = _PhongExponentFromTexture > 0.5 && _HasPhongExponentTexture > 0.5
                 ? 1.0 + 149.0 * exponentSample.r
                 : max(1.0, _PhongExponent);
+            o.SfmBaked = _SourceStaticLighting > 0.5 ? IN.color.rgb : half3(0.0, 0.0, 0.0);
         }
 
         // $selfillumtint as Source uses it (raw, may be negative); older materials only have the colour.
@@ -841,6 +868,17 @@ Shader "Source/SourceGeneric"
 
         half4 LightingSourcePhong(SourceSurfaceOutput s, half3 viewDir, UnityGI gi)
         {
+            // A map's static prop with VRAD's baked vertex lighting: like Source, that light (sun, bounce, sky)
+            // replaces the real-time lights and the ambient, so the prop matches the lightmapped world around it.
+            if (_SourceStaticLighting > 0.5)
+            {
+                #if defined(UNITY_PASS_FORWARDADD)
+                return half4(0.0, 0.0, 0.0, s.Alpha);
+                #else
+                gi.light.color = half3(0.0, 0.0, 0.0);
+                gi.indirect.diffuse = s.SfmBaked;
+                #endif
+            }
             if (_SFMShading > 0.5)
                 return SourceLightingSFM(s, viewDir, gi);
 
@@ -926,10 +964,14 @@ Shader "Source/SourceGeneric"
                 half smoothness = _SFMShading > 0.5 ? 1.0 : s.Gloss;
                 Unity_GlossyEnvironmentData environment = UnityGlossyEnvironmentSetup(smoothness, data.worldViewDir, s.Normal, _EnvMapTint.rgb);
                 gi = UnityGlobalIllumination(data, 1.0, s.Normal, environment);
+                if (_SourceAmbientCube > 0.5) gi.indirect.diffuse = SourceAmbientCubeAt(s.Normal);
                 return;
             }
             #endif
             gi = UnityGlobalIllumination(data, 1.0, s.Normal);
+            #if !defined(UNITY_PASS_FORWARDADD)
+            if (_SourceAmbientCube > 0.5) gi.indirect.diffuse = SourceAmbientCubeAt(s.Normal);
+            #endif
         }
         ENDCG
     }

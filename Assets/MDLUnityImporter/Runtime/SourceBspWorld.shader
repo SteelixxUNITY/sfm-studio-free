@@ -12,6 +12,13 @@ Shader "Source/BSP World"
         _MainTex2 ("Blend Texture ($basetexture2)", 2D) = "white" {}
         _Color2 ("Blend Tint", Color) = (1,1,1,1)
         _BlendModulate ("Blend Modulate ($blendmodulatetexture)", 2D) = "black" {}
+        // Source texture transforms ($basetexturetransform ...), rows of a 2x3 matrix on Source (s, t).
+        [HideInInspector] _MainTexXformS ("Base Transform S", Vector) = (1,0,0,0)
+        [HideInInspector] _MainTexXformT ("Base Transform T", Vector) = (0,1,0,0)
+        [HideInInspector] _MainTex2XformS ("Blend Transform S", Vector) = (1,0,0,0)
+        [HideInInspector] _MainTex2XformT ("Blend Transform T", Vector) = (0,1,0,0)
+        [HideInInspector] _BlendModulateXformS ("Modulate Transform S", Vector) = (1,0,0,0)
+        [HideInInspector] _BlendModulateXformT ("Modulate Transform T", Vector) = (0,1,0,0)
         [Toggle] _HasBlend ("Two-Texture Blend", Float) = 0
         [Toggle] _HasModulate ("Use Blend Modulate", Float) = 0
         [NoScaleOffset] _Lightmap ("Source Lightmap (UV2)", 2D) = "white" {}
@@ -50,6 +57,15 @@ Shader "Source/BSP World"
 
             sampler2D _MainTex, _MainTex2, _BlendModulate, _Lightmap;
             float4 _MainTex_ST, _MainTex2_ST, _BlendModulate_ST;
+            float4 _MainTexXformS, _MainTexXformT, _MainTex2XformS, _MainTex2XformT, _BlendModulateXformS, _BlendModulateXformT;
+
+            // Our UVs are Source (s, 1 - t): apply the Source matrix in Source space, then flip back.
+            float2 SourceTransform(float2 uv, float4 rowS, float4 rowT)
+            {
+                float2 st = float2(uv.x, 1.0 - uv.y);
+                float2 r = float2(dot(rowS.xy, st) + rowS.z, dot(rowT.xy, st) + rowT.z);
+                return float2(r.x, 1.0 - r.y);
+            }
             fixed4 _Color, _Color2;
             half _HasBlend, _HasModulate, _LightmapScale, _SelfIllum, _Cutoff, _Mode;
 
@@ -78,8 +94,11 @@ Shader "Source/BSP World"
                 UNITY_SETUP_INSTANCE_ID(v);
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
                 o.pos = UnityObjectToClipPos(v.vertex);
-                o.uv = float4(TRANSFORM_TEX(v.uv, _MainTex), TRANSFORM_TEX(v.uv, _MainTex2));
-                o.uv2 = float4(v.uv2, TRANSFORM_TEX(v.uv, _BlendModulate));
+                float2 baseUv = SourceTransform(v.uv, _MainTexXformS, _MainTexXformT);
+                float2 blendUv = SourceTransform(v.uv, _MainTex2XformS, _MainTex2XformT);
+                float2 modulateUv = SourceTransform(v.uv, _BlendModulateXformS, _BlendModulateXformT);
+                o.uv = float4(TRANSFORM_TEX(baseUv, _MainTex), TRANSFORM_TEX(blendUv, _MainTex2));
+                o.uv2 = float4(v.uv2, TRANSFORM_TEX(modulateUv, _BlendModulate));
                 o.blend = v.color.a;
                 UNITY_TRANSFER_FOG(o, o.pos);
                 return o;
@@ -128,7 +147,7 @@ Shader "Source/BSP World"
             #include "UnityCG.cginc"
 
             sampler2D _MainTex;
-            float4 _MainTex_ST;
+            float4 _MainTex_ST, _MainTexXformS, _MainTexXformT;
             fixed4 _Color;
             half _Cutoff, _Mode;
 
@@ -145,7 +164,9 @@ Shader "Source/BSP World"
                 UNITY_SETUP_INSTANCE_ID(v);
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
                 TRANSFER_SHADOW_CASTER_NORMALOFFSET(o)
-                o.uv = TRANSFORM_TEX(v.texcoord, _MainTex);
+                float2 st = float2(v.texcoord.x, 1.0 - v.texcoord.y);
+                float2 r = float2(dot(_MainTexXformS.xy, st) + _MainTexXformS.z, dot(_MainTexXformT.xy, st) + _MainTexXformT.z);
+                o.uv = TRANSFORM_TEX(float2(r.x, 1.0 - r.y), _MainTex);
                 return o;
             }
 
@@ -158,4 +179,5 @@ Shader "Source/BSP World"
         }
     }
     Fallback Off
+    CustomEditor "MdlUnityImporter.SourceBspShaderGUI"
 }
