@@ -298,23 +298,35 @@ namespace SfmStudio
                 {
                     if (SfmStudioLicensing.SfmLicense.IsPro)
                     {
-                        // key is active but the Pro package isn't in this project yet
+                        // key is active, but no Pro tabs are loaded: Pro is missing, still installing, or failed to load
                         SfmStudioUpdate.ProState ps = SfmStudioUpdate.SfmStudioUpdater.Pro;
                         bool busy = ps == SfmStudioUpdate.ProState.Checking || ps == SfmStudioUpdate.ProState.Downloading || ps == SfmStudioUpdate.ProState.Installing;
-                        GUILayout.Label(busy ? "Installing SFM Studio Pro..." : "Get SFM Studio Pro", SourceStudioStyle.EmptyTitle);
+                        string installed = SfmStudioUpdate.SfmStudioUpdater.InstalledProVersion;
+                        bool proLoaded = SfmStudioPages.Count > 0;
+                        bool needsSdk = proLoaded && !SfmStudioUpdate.SfmStudioUpdater.HasVrchatSdk;   // Pro is fine, just no VRChat SDK for this tab
+                        bool brokenInstall = !busy && !needsSdk && installed != null && installed != "dev";
+                        GUILayout.Label(busy ? "Installing SFM Studio Pro..." : needsSdk ? tabName + " needs the VRChat SDK" : brokenInstall ? "SFM Studio Pro didn't load" : "Get SFM Studio Pro", SourceStudioStyle.EmptyTitle);
                         GUILayout.Space(4f);
-                        GUILayout.Label(SfmStudioUpdate.SfmStudioUpdater.ProMessage ?? "Your key is active. Download Pro to unlock " + tabName + " and every other tool.", SourceStudioStyle.EmptyHint);
+                        GUILayout.Label(busy ? (SfmStudioUpdate.SfmStudioUpdater.ProMessage ?? "Downloading...")
+                            : needsSdk ? SfmStudioUpdate.SfmStudioUpdater.NeedsVrchatSdkMessage
+                            : brokenInstall ? "Pro v" + installed + " is in the project, but Unity couldn't load it. The Console shows why (look for 'SfmStudio.Editor'). Reinstalling usually fixes it."
+                            : SfmStudioUpdate.SfmStudioUpdater.ProMessage ?? "Your key is active. Download Pro to unlock " + tabName + " and every other tool.", SourceStudioStyle.EmptyHint);
                         GUILayout.Space(12f);
+                        if (!needsSdk)
                         using (new EditorGUILayout.HorizontalScope())
                         {
                             GUILayout.FlexibleSpace();
                             using (new EditorGUI.DisabledScope(busy))
-                                if (GUILayout.Button(busy ? "Working..." : "Download Pro", SourceStudioStyle.Primary, GUILayout.Width(160f), GUILayout.Height(30f)))
-                                    SfmStudioUpdate.SfmStudioUpdater.CheckPro(true);
+                                if (GUILayout.Button(busy ? "Working..." : brokenInstall ? "Reinstall Pro" : "Download Pro", SourceStudioStyle.Primary, GUILayout.Width(160f), GUILayout.Height(30f)))
+                                {
+                                    if (brokenInstall) SfmStudioUpdate.SfmStudioUpdater.InstallPro();
+                                    else SfmStudioUpdate.SfmStudioUpdater.CheckPro(true);
+                                }
                             GUILayout.FlexibleSpace();
                         }
-                        return;
                     }
+                    else
+                    {
                     GUILayout.Label(tabName + " is a Pro feature", SourceStudioStyle.EmptyTitle);
                     GUILayout.Space(4f);
                     GUILayout.Label("The Free version imports MDL models, VTF textures and VMT materials with the Source shaders. A Pro key ("
@@ -329,6 +341,7 @@ namespace SfmStudio
                         if (GUILayout.Button("Enter Key", SourceStudioStyle.Button, GUILayout.Width(140f), GUILayout.Height(30f)))
                             SfmStudioLicensing.SfmLicense.GatePro(tabName);
                         GUILayout.FlexibleSpace();
+                    }
                     }
                 }
                 GUILayout.FlexibleSpace();
