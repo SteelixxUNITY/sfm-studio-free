@@ -82,6 +82,7 @@ namespace SfmStudio
         private static readonly string[] TabNames = { "MODELS", "PARTICLES", "MATERIALS", "EYES", "SCENE FX", "ANIMATION", "VRCHAT", "MAPS", "SETTINGS" };
         private const string AddToSceneKey = "SfmStudio.AddToScene";
         private const string AutoEyesKey = "SfmStudio.AutoEyes";
+        private const string IdlePoseKey = "SfmStudio.PoseInIdle";
 
         [SerializeField] private TreeViewState treeState;
         [SerializeField] private string modFilter = "usermod";
@@ -709,8 +710,11 @@ namespace SfmStudio
                 EditorGUILayout.BeginHorizontal();
                 bool addToScene = GUILayout.Toggle(EditorPrefs.GetBool(AddToSceneKey, true), " Add to scene");
                 bool autoEyes = GUILayout.Toggle(EditorPrefs.GetBool(AutoEyesKey, true), " Set up SFM eyes");
+                bool idlePose = GUILayout.Toggle(EditorPrefs.GetBool(IdlePoseKey, false),
+                    new GUIContent(" Idle pose", "On: the model comes in posed in its idle sequence (like the SFM model viewer).\nOff: it comes in in its rest pose (A/T-pose).\nChanging this on a model that is already imported re-imports just the model; materials stay."));
                 EditorPrefs.SetBool(AddToSceneKey, addToScene);
                 EditorPrefs.SetBool(AutoEyesKey, autoEyes);
+                EditorPrefs.SetBool(IdlePoseKey, idlePose);
                 EditorGUILayout.EndHorizontal();
 
                 EditorGUILayout.BeginHorizontal();
@@ -737,11 +741,12 @@ namespace SfmStudio
             string path = selectedFullPath;
             bool addToScene = EditorPrefs.GetBool(AddToSceneKey, true);
             bool autoEyes = EditorPrefs.GetBool(AutoEyesKey, true);
+            bool idlePose = EditorPrefs.GetBool(IdlePoseKey, false);
             // run after this GUI pass: importing refreshes the asset database
             EditorApplication.delayCall += () =>
             {
                 string message;
-                GameObject asset = SfmModelImport.Import(path, out message);
+                GameObject asset = SfmModelImport.Import(path, idlePose, out message);
                 statusMessage = message;
                 existingCache.Remove(path);
                 if (asset != null)
@@ -958,6 +963,7 @@ namespace SfmStudio
             EditorGUILayout.Space(4);
             GUILayout.Label("AFTER IMPORT", SourceStudioStyle.Section);
             EditorPrefs.SetBool(AddToSceneKey, EditorGUILayout.ToggleLeft("Add the model to the open scene", EditorPrefs.GetBool(AddToSceneKey, true)));
+            EditorPrefs.SetBool(IdlePoseKey, EditorGUILayout.ToggleLeft("Import models in their idle pose (off: rest / A-T pose)", EditorPrefs.GetBool(IdlePoseKey, false)));
             if (SfmModelImport.AfterAddToScene != null) EditorPrefs.SetBool(AutoEyesKey, EditorGUILayout.ToggleLeft("Set up SFM eyes when the model has eyeballs", EditorPrefs.GetBool(AutoEyesKey, true)));
             EditorGUILayout.Space(4);
             GUILayout.Label("NEW MATERIALS", SourceStudioStyle.Section);

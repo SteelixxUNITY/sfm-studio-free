@@ -265,6 +265,15 @@ namespace SfmStudio
         /// <summary>Imports the model (or reuses the copy already in the project) and returns its asset.</summary>
         public static GameObject Import(string mdlPath, out string message)
         {
+            return Import(mdlPath, false, out message);
+        }
+
+        /// <summary>
+        /// Imports the model (or reuses the copy already in the project) and returns its asset.
+        /// poseInIdle: pose the skeleton in its idle sequence instead of the rest (A/T) pose.
+        /// </summary>
+        public static GameObject Import(string mdlPath, bool poseInIdle, out string message)
+        {
             message = string.Empty;
             string existing = FindExisting(mdlPath);
             if (!string.IsNullOrEmpty(existing))
@@ -272,6 +281,15 @@ namespace SfmStudio
                 GameObject already = AssetDatabase.LoadAssetAtPath<GameObject>(existing);
                 if (already != null)
                 {
+                    if (SetPoseInIdle(existing, poseInIdle))
+                    {
+                        // only the model is re-imported; materials and textures are separate assets and stay as they are
+                        EditorUtility.DisplayProgressBar("SFM Studio", "Re-posing " + Path.GetFileNameWithoutExtension(mdlPath) + "...", 0.5f);
+                        try { AssetDatabase.ImportAsset(existing, ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate); }
+                        finally { EditorUtility.ClearProgressBar(); }
+                        message = "Already in the project at " + existing + " - re-imported " + (poseInIdle ? "in its idle pose" : "in its rest pose") + "; your materials are untouched.";
+                        return AssetDatabase.LoadAssetAtPath<GameObject>(existing);
+                    }
                     message = "Already in the project at " + existing + " - nothing was re-imported, so your materials are untouched.";
                     return already;
                 }
@@ -316,6 +334,7 @@ namespace SfmStudio
                 string summary = SourceMaterialImportUtility.ImportModelMaterials(mdlPath, references, folder);
 
                 EditorUtility.DisplayProgressBar("SFM Studio", "Finishing " + stem + "...", 0.9f);
+                SetPoseInIdle(assetPath, poseInIdle);
                 AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
                 GameObject imported = AssetDatabase.LoadAssetAtPath<GameObject>(assetPath);
                 message = imported != null
@@ -333,6 +352,21 @@ namespace SfmStudio
             {
                 EditorUtility.ClearProgressBar();
             }
+        }
+
+        /// <summary>Sets the MDL importer's idle-pose option. Returns true if it changed (the model then needs a re-import).</summary>
+        private static bool SetPoseInIdle(string assetPath, bool poseInIdle)
+        {
+            AssetImporter importer = AssetImporter.GetAtPath(assetPath);
+            if (importer == null) return false;
+            SerializedObject settings = new SerializedObject(importer);
+            SerializedProperty pose = settings.FindProperty("poseFromFirstSequence");
+            if (pose == null || pose.boolValue == poseInIdle) return false;
+            pose.boolValue = poseInIdle;
+            settings.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(importer);
+            AssetDatabase.WriteImportSettingsIfDirty(assetPath); // the caller re-imports once
+            return true;
         }
 
         /// <summary>Places an imported model in the open scene in front of the Scene view camera's pivot.</summary>
