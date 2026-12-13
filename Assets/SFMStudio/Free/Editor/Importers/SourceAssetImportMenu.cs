@@ -702,6 +702,7 @@ namespace MdlUnityImporter
         {
             return string.Equals(shaderName, "Source/SourceGeneric", StringComparison.Ordinal) ||
                    string.Equals(shaderName, "Source/SourceRefract", StringComparison.Ordinal) ||
+                   string.Equals(shaderName, "Source/Water", StringComparison.Ordinal) ||
                    string.Equals(shaderName, "Source/UnlitGeneric", StringComparison.Ordinal) ||
                    string.Equals(shaderName, "Source/Skybox6Sided", StringComparison.Ordinal) ||
                    string.Equals(shaderName, "Source/EyeRefract", StringComparison.Ordinal);

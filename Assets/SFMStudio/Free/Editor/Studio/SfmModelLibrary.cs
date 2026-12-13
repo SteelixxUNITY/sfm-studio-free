@@ -199,7 +199,7 @@ namespace SfmStudio
     /// <summary>Copies a model out of SFM into the project and runs the MDL / VMT / VTF importers on it.</summary>
     internal static class SfmModelImport
     {
-        /// <summary>Runs on a model just added to the scene (Pro sets this up to rig SFM eyes). Null on Free.</summary>
+        /// <summary>Runs on a model just added to the scene (the eye tools, SfmStudio.Eyes, set this up to rig SFM eyes).</summary>
         internal static System.Action<GameObject> AfterAddToScene;
 
         private const string DestinationKey = "SfmStudio.ImportFolder";

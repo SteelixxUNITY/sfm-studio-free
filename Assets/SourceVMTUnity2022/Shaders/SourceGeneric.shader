@@ -148,7 +148,8 @@ Shader "Source/SourceGeneric"
 
         CGPROGRAM
         #pragma target 3.0
-        #pragma surface SourceSurf SourcePhong fullforwardshadows addshadow keepalpha nofog vertex:SourceVertex finalcolor:SourceFinalColor
+        #pragma surface SourceSurf SourcePhong fullforwardshadows addshadow keepalpha nofog vertex:SourceVertex finalcolor:SourceFinalColor exclude_path:deferred exclude_path:prepass nodynlightmap nolppv
+        // VRChat and SFM Studio draw forward only: no deferred / realtime-GI / LPPV variants (smaller builds, faster uploads).
         #pragma multi_compile_fog
         #pragma multi_compile_instancing
 

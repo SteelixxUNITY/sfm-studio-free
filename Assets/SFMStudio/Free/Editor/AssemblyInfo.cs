@@ -7,4 +7,6 @@ using System.Runtime.CompilerServices;
 // The Pro tools build on the Free importers, styles and window helpers.
 [assembly: InternalsVisibleTo("SfmStudio.Editor")]          // the Pro DLL people download
 [assembly: InternalsVisibleTo("SfmStudio.VRChat")]          // the Pro VRChat tools DLL (loads only with the VRChat SDK)
+[assembly: InternalsVisibleTo("SfmStudio.Eyes")]            // the eye tools (Free + Pro)
+[assembly: InternalsVisibleTo("SfmStudio.VRChat.Avatar")]   // the VRChat avatar converter (Free + Pro, loads only with the VRChat SDK)
 [assembly: InternalsVisibleTo("Assembly-CSharp-Editor")]    // the Pro source in the owner's own project

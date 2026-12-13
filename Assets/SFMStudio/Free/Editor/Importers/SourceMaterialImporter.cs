@@ -14,7 +14,7 @@ using UnityEngine.Rendering;
 namespace MdlUnityImporter
 {
     /// <summary>Imports Source 1 KeyValues VMT materials, including six-sided skybox materials.</summary>
-    [ScriptedImporter(14, "vmt")] // 14: texture paths resolved in on-disk case + import textures first (white props). 13: Water -> refract + DuDv flow. 12: SFM picks the <shader>_hdr_dx9/_dx9 fallback block; $envmapcontrast/saturation
+    [ScriptedImporter(15, "vmt")] // 15: Water -> Source/Water (depth fog, fresnel reflection, animated normals). 14: texture paths resolved in on-disk case + import textures first (white props). 13: Water -> refract + DuDv flow. 12: SFM picks the <shader>_hdr_dx9/_dx9 fallback block; $envmapcontrast/saturation
     public sealed class SourceVmtImporter : ScriptedImporter
     {
         public override void OnImportAsset(AssetImportContext context)
@@ -370,6 +370,7 @@ namespace MdlUnityImporter
             bool unlit = string.Equals(source.Shader, "UnlitGeneric", StringComparison.OrdinalIgnoreCase) ||
                          string.Equals(source.Shader, "Sprite", StringComparison.OrdinalIgnoreCase);
             string shaderName = particle ? "Source/SourceParticle" :
+                water && Shader.Find("Source/Water") != null ? "Source/Water" :
                 refract ? "Source/SourceRefract" : unlit ? "Source/UnlitGeneric" : "Source/SourceGeneric";
             Shader shader = Shader.Find(shaderName);
             if (shader == null)
@@ -508,6 +509,8 @@ namespace MdlUnityImporter
                 }
             }
 
+            if (water && shaderName == "Source/Water") ApplyWaterSettings(context, source, result, normal, duDv);
+
             SetFloatIfPresent(result, "_Phong", IsEnabled(source.Get("$phong")) ? 1f : 0f);
             SetSourceColor(result, "_PhongTint", ParseColor(source.Get("$phongtint"), Color.white), false);
             SetFloatIfPresent(result, "_PhongBoost", ParseFloat(source.Get("$phongboost"), 1f));
@@ -595,7 +598,11 @@ namespace MdlUnityImporter
                 MakeInvisibleOverlay(result);
             if (refract)
             {
-                result.renderQueue = (int)RenderQueue.Transparent;
+                bool waterShader = result.shader != null && result.shader.name == "Source/Water";
+                // Water draws just before other transparents (so particles and glass over it still blend on top)
+                // and from both sides: Source shows the surface from below as well.
+                result.renderQueue = waterShader ? 2990 : (int)RenderQueue.Transparent;
+                if (waterShader) SetFloatIfPresent(result, "_Cull", (float)CullMode.Off);
                 result.SetOverrideTag("RenderType", "Transparent");
             }
             return result;
@@ -832,6 +839,45 @@ namespace MdlUnityImporter
         {
             "CustomHero", "GlobalLitSimple", "SpecialFX"
         };
+
+        /// <summary>
+        /// Source Water: $fogcolor / $fogstart / $fogend (inches) fade what is under the surface by how much water the
+        /// view crosses; $refracttint / $reflecttint tint the two halves; $forcecheap (or no refraction) is cheap water.
+        /// </summary>
+        private static void ApplyWaterSettings(AssetImportContext context, SourceVmtData source, Material result, Texture2D normal, Texture2D duDv)
+        {
+            const float InchesToMeters = 0.01f; // SFM Studio imports at 0.01 Unity units per Source unit (models, maps, sessions)
+            SetTextureIfPresent(result, "_BumpMap", normal);
+            SetFloatIfPresent(result, "_HasDuDv", normal == null && duDv != null ? 1f : 0f);
+            if (duDv != null) SetTextureIfPresent(result, "_DuDvMap", duDv);
+            SetSourceColor(result, "_RefractTint", ParseColor(source.Get("$refracttint"), Color.white), true);
+            SetSourceColor(result, "_ReflectTint", ParseColor(FirstValue(source.Get("$reflecttint"), source.Get("$envmaptint")), Color.white), true);
+            SetFloatIfPresent(result, "_RefractAmount", Mathf.Clamp01(ParseFloat(source.Get("$refractamount"), 0.5f)));
+            SetFloatIfPresent(result, "_ReflectAmount", Mathf.Clamp01(ParseFloat(source.Get("$reflectamount"), 0.5f)));
+            Color fog = ParseColor(source.Get("$fogcolor"), new Color(0.12f, 0.16f, 0.14f));
+            fog.a = 1f;
+            SetSourceColor(result, "_FogColor", fog, true);
+            float fogStart = ParseFloat(source.Get("$fogstart"), 0f) * InchesToMeters;
+            float fogEnd = ParseFloat(source.Get("$fogend"), 160f) * InchesToMeters;
+            SetFloatIfPresent(result, "_FogStart", Mathf.Max(0f, fogStart));
+            SetFloatIfPresent(result, "_FogEnd", Mathf.Max(fogStart + 0.05f, fogEnd));
+            bool expensive = IsEnabled(source.Get("$forceexpensive"));
+            bool cheap = !expensive && (IsEnabled(source.Get("$forcecheap")) ||
+                (string.IsNullOrWhiteSpace(source.Get("$refracttexture")) && !string.IsNullOrWhiteSpace(source.Get("$basetexture"))));
+            SetFloatIfPresent(result, "_Cheap", cheap ? 1f : 0f);
+            bool reflects = !string.IsNullOrWhiteSpace(source.Get("$reflecttexture")) || !string.IsNullOrWhiteSpace(source.Get("$envmap"));
+            SetFloatIfPresent(result, "_ReflectStrength", reflects ? 1f : 0.35f);
+            Cubemap cube = LoadCubemap(context, source.Get("$envmap"));
+            SetTextureIfPresent(result, "_EnvCube", cube);
+            SetFloatIfPresent(result, "_HasEnvCube", cube != null ? 1f : 0f);
+            // Cheap water scrolls $scroll1 / $scroll2 ("[u v scale]"); keep a gentle default motion otherwise.
+            Vector4 s1 = ParseVector4(source.Get("$scroll1"), Vector4.zero);
+            Vector4 s2 = ParseVector4(source.Get("$scroll2"), Vector4.zero);
+            if (s1.x != 0f || s1.y != 0f) SetVectorIfPresent(result, "_BumpScrollVector", new Vector4(s1.x, s1.y, 0f, 0f));
+            if (s2.x != 0f || s2.y != 0f) SetVectorIfPresent(result, "_DetailNormalScrollVector", new Vector4(s2.x, s2.y, 0f, 0f));
+            if (s2.z > 0f) SetFloatIfPresent(result, "_DetailNormalTiling", Mathf.Clamp(s2.z, 0.1f, 4f));
+            result.renderQueue = 2990;
+        }
 
         private static bool IsWaterShader(string shader)
         {
