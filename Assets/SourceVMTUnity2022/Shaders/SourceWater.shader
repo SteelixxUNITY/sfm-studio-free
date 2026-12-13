@@ -236,4 +236,5 @@ Shader "Source/Water"
         }
     }
     Fallback Off
+    CustomEditor "MdlUnityImporter.SourceWaterShaderGUI"
 }
