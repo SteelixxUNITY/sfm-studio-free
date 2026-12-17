@@ -106,7 +106,7 @@ Shader "Source/SourceParticle (Lit Legacy)"
 
         CGPROGRAM
         #pragma target 3.0
-        #pragma surface SourceSurf SourcePhong fullforwardshadows addshadow keepalpha vertex:SourceVertex exclude_path:deferred exclude_path:prepass nodynlightmap nolppv
+        #pragma surface SourceSurf SourcePhong fullforwardshadows addshadow keepalpha vertex:SourceVertex
         #pragma multi_compile_instancing
 
         #include "UnityCG.cginc"

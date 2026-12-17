@@ -208,7 +208,6 @@ namespace SourceVMTUnity2022.Editor
 
             BeginSection("RENDER BEHAVIOR", "Choose how the material blends with the scene");
             DrawBlendMode();
-            DrawRenderQueue();
             DrawProperty("_Cutoff", "Alpha-test cutoff");
             DrawProperty("_Cull", "Face culling");
             DrawFlagPair("_VertexColor", "Use vertex color", "_VertexAlpha", "Use vertex alpha");
@@ -406,7 +405,6 @@ namespace SourceVMTUnity2022.Editor
                     EndSection();
                     BeginSection("RENDER BEHAVIOR", "Blend and depth state for the particle material");
                     DrawBlendMode();
-                    DrawRenderQueue();
                     DrawProperty("_Cutoff", "Alpha-test cutoff");
                     DrawProperty("_Cull", "Face culling");
                     DrawProperty("_ZTest", "Depth test");
@@ -494,7 +492,6 @@ namespace SourceVMTUnity2022.Editor
                     DrawProperty("_Color", "Material tint");
                     DrawProperty("_Alpha", "Opacity");
                     DrawProperty("_Cull", "Face culling");
-                    DrawRenderQueue();
                     EndSection();
                     break;
                 case 1:
@@ -641,7 +638,6 @@ namespace SourceVMTUnity2022.Editor
                     EndSection();
                     BeginSection("RENDER BEHAVIOR", "How the unlit surface blends with the scene");
                     DrawBlendMode();
-                    DrawRenderQueue();
                     DrawProperty("_Cutoff", "Alpha-test cutoff");
                     DrawProperty("_Cull", "Face culling");
                     EndSection();
@@ -943,14 +939,6 @@ namespace SourceVMTUnity2022.Editor
             EditorGUILayout.LabelField(SfmNaming.C(label), EditorStyles.miniBoldLabel);
             _materialEditor.TextureScaleOffsetProperty(property);
             EditorGUILayout.Space(2);
-        }
-
-        // Unity's Render Queue field: "From Shader" or a custom number. Blend Mode sets it to the usual value
-        // for that mode (Geometry 2000, Alpha Test 2450, Transparent 3000); change it here afterwards to
-        // control draw order, e.g. 3001+ to draw over other transparent materials.
-        private void DrawRenderQueue()
-        {
-            _materialEditor.RenderQueueField();
         }
 
         private void DrawBlendMode()

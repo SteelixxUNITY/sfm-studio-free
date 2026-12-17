@@ -27,11 +27,9 @@ SFM Studio updates itself from this repo's releases.
 | VTF texture importer | ✅ | ✅ |
 | VMT material importer + Source shaders | ✅ | ✅ |
 | **Models**, **Materials** and **Settings** tabs | ✅ | ✅ |
-| **SFM eyes** (eye rigs, eye repair, EYES tab) | ✅ | ✅ |
-| **VRChat avatar converter** (PC): faces, visemes, eyes, shape keys, locomotion, upload-size fixer | ✅ | ✅ |
-| Quest / Android builds, PCF effects on avatars | | ✅ |
+| VRChat converter + Quest builder | | ✅ |
 | PCF particles + particle editor | | ✅ |
-| Face flex editing, animation (ANI) | | ✅ |
+| Eyes, face flexes, animation (ANI) | | ✅ |
 | DMX sessions and BSP maps | | ✅ |
 | SFM look: fog, AO, scene FX | | ✅ |
 

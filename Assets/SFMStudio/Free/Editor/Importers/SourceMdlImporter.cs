@@ -673,7 +673,7 @@ namespace MdlUnityImporter
         private static void ApplyDefaultSequencePose(AssetImportContext context, Transform[] bones, SourceModel model, float scale)
         {
             if (bones.Length == 0 || model.Sequences.Count == 0) return;
-            SourceSequence sequence = FindIdleSequence(model);
+            SourceSequence sequence = model.Sequences[0];
             if (sequence.AnimationIndices.Count == 0 || (sequence.Flags & 0x0004) != 0) return;
             int animationIndex = sequence.AnimationIndices[0];
             if (animationIndex < 0 || animationIndex >= model.Animations.Count) return;
@@ -710,18 +710,6 @@ namespace MdlUnityImporter
             {
                 context.LogImportWarning("The SFM default pose (first sequence '" + sequence.Name + "') could not be applied; the rest pose is used. " + exception.Message);
             }
-        }
-
-        /// <summary>The sequence named "idle" if there is one, then the first one with "idle" in its name, else the first sequence.</summary>
-        private static SourceSequence FindIdleSequence(SourceModel model)
-        {
-            foreach (SourceSequence candidate in model.Sequences)
-                if (string.Equals(candidate.Name, "idle", StringComparison.OrdinalIgnoreCase) && candidate.AnimationIndices.Count > 0 && (candidate.Flags & 0x0004) == 0)
-                    return candidate;
-            foreach (SourceSequence candidate in model.Sequences)
-                if (candidate.Name != null && candidate.Name.IndexOf("idle", StringComparison.OrdinalIgnoreCase) >= 0 && candidate.AnimationIndices.Count > 0 && (candidate.Flags & 0x0004) == 0)
-                    return candidate;
-            return model.Sequences[0];
         }
 
         private static void AddSequenceClips(AssetImportContext context, Transform modelRoot,
@@ -1260,7 +1248,7 @@ namespace MdlUnityImporter
             {
                 string candidate = candidates[i].Replace('\\', '/');
                 string absolute = Path.Combine(projectRoot, candidate.Replace('/', Path.DirectorySeparatorChar));
-                if (File.Exists(absolute)) return SourceMaterialImportUtility.OnDiskAssetPath(candidate) ?? candidate;
+                if (File.Exists(absolute)) return candidate;
             }
             return null;
         }
