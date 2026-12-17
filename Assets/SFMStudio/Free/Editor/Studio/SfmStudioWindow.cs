@@ -82,6 +82,7 @@ namespace SfmStudio
         private static readonly string[] TabNames = { "MODELS", "PARTICLES", "MATERIALS", "EYES", "SCENE FX", "ANIMATION", "VRCHAT", "MAPS", "SETTINGS" };
         private const string AddToSceneKey = "SfmStudio.AddToScene";
         private const string AutoEyesKey = "SfmStudio.AutoEyes";
+        private const string IdlePoseKey = "SfmStudio.PoseInIdle";
 
         [SerializeField] private TreeViewState treeState;
         [SerializeField] private string modFilter = "usermod";
@@ -235,9 +236,9 @@ namespace SfmStudio
             int tab = SourceStudioStyle.DrawTabs("SfmStudioWindow", TabNames);
             activeTab = tab;
 
-            // Free: MODELS, MATERIALS, SETTINGS. Every other tab is a page the Pro package adds.
+            // Free: MODELS, MATERIALS, SETTINGS, plus the pages that say IsFree (EYES, VRCHAT). The rest are Pro pages.
             SfmStudioPage proPage = IsFreeTab(tab) ? null : FindPage(TabNames[tab]);
-            if (!IsFreeTab(tab) && (proPage == null || !SfmStudioLicensing.SfmLicense.IsPro))
+            if (!IsFreeTab(tab) && (proPage == null || (!proPage.IsFree && !SfmStudioLicensing.SfmLicense.IsPro)))
             {
                 DrawProLocked(TabNames[tab]);
                 SourceStudioStyle.DrawFooter("Pro feature", "SFM STUDIO");
@@ -296,13 +297,21 @@ namespace SfmStudio
                 GUILayout.FlexibleSpace();
                 using (new EditorGUILayout.VerticalScope(GUILayout.Width(380f)))
                 {
-                    if (SfmStudioLicensing.SfmLicense.IsPro)
+                    if (tabName == "VRCHAT" && !SfmStudioUpdate.SfmStudioUpdater.HasVrchatSdk)
+                    {
+                        // the free VRChat avatar converter (and Pro's VRChat tools) only load with the VRChat SDK
+                        GUILayout.Label("VRCHAT needs the VRChat SDK", SourceStudioStyle.EmptyTitle);
+                        GUILayout.Space(4f);
+                        GUILayout.Label(SfmStudioUpdate.SfmStudioUpdater.NeedsVrchatSdkMessage, SourceStudioStyle.EmptyHint);
+                    }
+                    else if (SfmStudioLicensing.SfmLicense.IsPro)
                     {
                         // key is active, but no Pro tabs are loaded: Pro is missing, still installing, or failed to load
                         SfmStudioUpdate.ProState ps = SfmStudioUpdate.SfmStudioUpdater.Pro;
                         bool busy = ps == SfmStudioUpdate.ProState.Checking || ps == SfmStudioUpdate.ProState.Downloading || ps == SfmStudioUpdate.ProState.Installing;
                         string installed = SfmStudioUpdate.SfmStudioUpdater.InstalledProVersion;
-                        bool proLoaded = SfmStudioPages.Count > 0;
+                        EnsurePages();
+                        bool proLoaded = pages.Exists(p => !p.IsFree);   // the free EYES / VRCHAT pages load without Pro
                         bool needsSdk = proLoaded && !SfmStudioUpdate.SfmStudioUpdater.HasVrchatSdk;   // Pro is fine, just no VRChat SDK for this tab
                         bool brokenInstall = !busy && !needsSdk && installed != null && installed != "dev";
                         GUILayout.Label(busy ? "Installing SFM Studio Pro..." : needsSdk ? tabName + " needs the VRChat SDK" : brokenInstall ? "SFM Studio Pro didn't load" : "Get SFM Studio Pro", SourceStudioStyle.EmptyTitle);
@@ -329,8 +338,9 @@ namespace SfmStudio
                     {
                     GUILayout.Label(tabName + " is a Pro feature", SourceStudioStyle.EmptyTitle);
                     GUILayout.Space(4f);
-                    GUILayout.Label("The Free version imports MDL models, VTF textures and VMT materials with the Source shaders. A Pro key ("
-                        + SfmStudioLicensing.SfmLicense.Price + ", one PC) unlocks particles, eyes, scene FX, animation, maps and the VRChat converter.", SourceStudioStyle.EmptyHint);
+                    GUILayout.Label("The Free version imports MDL models, VTF textures and VMT materials with the Source shaders, sets up SFM eyes "
+                        + "and converts avatars for VRChat. A Pro key (" + SfmStudioLicensing.SfmLicense.Price
+                        + ", one PC) unlocks particles, scene FX, animation, maps, PCF effects on avatars and Quest builds.", SourceStudioStyle.EmptyHint);
                     GUILayout.Space(12f);
                     using (new EditorGUILayout.HorizontalScope())
                     {
@@ -709,8 +719,11 @@ namespace SfmStudio
                 EditorGUILayout.BeginHorizontal();
                 bool addToScene = GUILayout.Toggle(EditorPrefs.GetBool(AddToSceneKey, true), " Add to scene");
                 bool autoEyes = GUILayout.Toggle(EditorPrefs.GetBool(AutoEyesKey, true), " Set up SFM eyes");
+                bool idlePose = GUILayout.Toggle(EditorPrefs.GetBool(IdlePoseKey, false),
+                    new GUIContent(" Idle pose", "On: the model comes in posed in its idle sequence (like the SFM model viewer).\nOff: it comes in in its rest pose (A/T-pose).\nChanging this on a model that is already imported re-imports just the model; materials stay."));
                 EditorPrefs.SetBool(AddToSceneKey, addToScene);
                 EditorPrefs.SetBool(AutoEyesKey, autoEyes);
+                EditorPrefs.SetBool(IdlePoseKey, idlePose);
                 EditorGUILayout.EndHorizontal();
 
                 EditorGUILayout.BeginHorizontal();
@@ -737,11 +750,12 @@ namespace SfmStudio
             string path = selectedFullPath;
             bool addToScene = EditorPrefs.GetBool(AddToSceneKey, true);
             bool autoEyes = EditorPrefs.GetBool(AutoEyesKey, true);
+            bool idlePose = EditorPrefs.GetBool(IdlePoseKey, false);
             // run after this GUI pass: importing refreshes the asset database
             EditorApplication.delayCall += () =>
             {
                 string message;
-                GameObject asset = SfmModelImport.Import(path, out message);
+                GameObject asset = SfmModelImport.Import(path, idlePose, out message);
                 statusMessage = message;
                 existingCache.Remove(path);
                 if (asset != null)
@@ -958,6 +972,7 @@ namespace SfmStudio
             EditorGUILayout.Space(4);
             GUILayout.Label("AFTER IMPORT", SourceStudioStyle.Section);
             EditorPrefs.SetBool(AddToSceneKey, EditorGUILayout.ToggleLeft("Add the model to the open scene", EditorPrefs.GetBool(AddToSceneKey, true)));
+            EditorPrefs.SetBool(IdlePoseKey, EditorGUILayout.ToggleLeft("Import models in their idle pose (off: rest / A-T pose)", EditorPrefs.GetBool(IdlePoseKey, false)));
             if (SfmModelImport.AfterAddToScene != null) EditorPrefs.SetBool(AutoEyesKey, EditorGUILayout.ToggleLeft("Set up SFM eyes when the model has eyeballs", EditorPrefs.GetBool(AutoEyesKey, true)));
             EditorGUILayout.Space(4);
             GUILayout.Label("NEW MATERIALS", SourceStudioStyle.Section);

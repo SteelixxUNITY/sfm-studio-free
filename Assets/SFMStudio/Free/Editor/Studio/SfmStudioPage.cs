@@ -9,7 +9,7 @@ using UnityEngine;
 namespace SfmStudio
 {
     /// <summary>
-    /// One SFM Studio tab that lives outside the Free window: the Pro package registers these (PARTICLES, EYES,
+    /// One SFM Studio tab that lives outside the Free window: the Eyes / VRChat DLLs and the Pro package register these (PARTICLES, EYES,
     /// SCENE FX, ANIMATION, VRCHAT, MAPS) with <see cref="SfmStudioPages.Register"/>. Without Pro those tabs show
     /// the "Pro feature" panel instead. The helpers below are the window's own layout tools.
     /// </summary>
@@ -22,6 +22,9 @@ namespace SfmStudio
 
         /// <summary>True when the page draws its own scroll area (the window won't wrap it in one).</summary>
         public virtual bool OwnScroll { get { return false; } }
+
+        /// <summary>True for a tab that needs no Pro key (EYES, and VRCHAT's avatar converter, since 1.0.31).</summary>
+        public virtual bool IsFree { get { return false; } }
 
         public virtual void Enable() { }
         public virtual void Disable() { }

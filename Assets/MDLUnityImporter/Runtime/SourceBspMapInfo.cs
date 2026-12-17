@@ -26,6 +26,10 @@ namespace MdlUnityImporter
         public Vector3 skyCameraPosition;
         [Tooltip("sky_camera scale (Source default 16): the 3D skybox is drawn this many times larger.")]
         public float skyScale = 16f;
+        [Tooltip("The 3D skybox room is drawn live in 3D: scaled by skyScale around the sky_camera, so its " +
+                 "mountains sit around the map at full size with real parallax, like Source. The baked panorama " +
+                 "then only holds the 2D skybox.")]
+        public bool sky3DProjected;
         public Material skyMaterial;
         public Material sky2DMaterial;
         public Texture2D skyPanorama;
@@ -44,5 +48,9 @@ namespace MdlUnityImporter
         public Color fogColor = Color.gray;
         public float fogStart;
         public float fogEnd = 1000f;
+        [Tooltip("env_fog_controller fogmaxdensity (0..1).")]
+        public float fogMaxDensity = 1f;
+        [Tooltip("Light travel direction of the sun (for the fog's sun glow).")]
+        public Vector3 sunDirection = new Vector3(0.3f, -0.8f, 0.4f);
     }
 }

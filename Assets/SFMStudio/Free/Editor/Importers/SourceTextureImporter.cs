@@ -11,9 +11,29 @@ using UnityEngine;
 namespace MdlUnityImporter
 {
     /// <summary>Imports common Source 1 VTF texture formats as Unity Texture2D assets.</summary>
-    [ScriptedImporter(7, "vtf")]
+    // 8: mipmaps + GPU compression (DXT1/DXT5/BC6H) + not CPU-readable. Version 7 stored every VTF as raw
+    //    RGBA32 without mips (4 bytes a pixel, kept twice in memory): one avatar went over VRChat's 500 MB limit.
+    [ScriptedImporter(8, "vtf")]
     public sealed class SourceVtfImporter : ScriptedImporter
     {
+        public enum VtfCompression
+        {
+            [Tooltip("DXT1 / DXT5 (BC6H for HDR): 4-8x smaller than raw. The default, and what VRChat wants.")]
+            Compressed,
+            [Tooltip("BC7 (BC6H for HDR): sharper colour, twice the size of DXT1.")]
+            HighQuality,
+            [Tooltip("Raw RGBA32 like SFM Studio 1.0.30 and earlier. Big: only for pixel-exact UI / LUT textures.")]
+            Uncompressed
+        }
+
+        [Tooltip("Largest width / height kept. Bigger VTFs are scaled down (VRChat: 2048 is plenty for most models).")]
+        public int maxSize = 4096;
+        public VtfCompression compression = VtfCompression.Compressed;
+        [Tooltip("Mipmaps: no shimmering at a distance, faster to draw. Costs 33% more memory.")]
+        public bool mipmaps = true;
+        [Tooltip("Keep a CPU copy of the pixels (doubles memory). Only scripts that read pixels need it.")]
+        public bool readable;
+
         public override void OnImportAsset(AssetImportContext context)
         {
             try
@@ -21,15 +41,35 @@ namespace MdlUnityImporter
                 SourceVtfAtlasImage image = SourceVtfImage.ReadAtlas(File.ReadAllBytes(context.assetPath));
                 bool isHdr = image.HdrPixels != null;
                 bool linear = isHdr || image.IsVectorData || (image.IsNormalMap && LooksLikeNormalMapName(context.assetPath));
-                Texture2D texture = new Texture2D(image.Width, image.Height, isHdr ? TextureFormat.RGBAHalf : TextureFormat.RGBA32, false, linear)
+                int width = image.Width, height = image.Height;
+                Color32[] pixels = image.Pixels;
+                Color[] hdrPixels = image.HdrPixels;
+                int limit = Mathf.Clamp(Mathf.NextPowerOfTwo(Mathf.Max(32, maxSize)), 32, 16384);
+                while (width > limit || height > limit)
+                {
+                    if (isHdr) hdrPixels = HalveHdr(hdrPixels, ref width, ref height);
+                    else pixels = Halve(pixels, ref width, ref height);
+                }
+                bool mips = mipmaps && !image.IsVectorData;
+                Texture2D texture = new Texture2D(width, height, isHdr ? TextureFormat.RGBAHalf : TextureFormat.RGBA32, mips, linear)
                 {
                     name = Path.GetFileNameWithoutExtension(context.assetPath),
                     wrapMode = TextureWrapMode.Repeat,
-                    filterMode = FilterMode.Bilinear
+                    filterMode = mips ? FilterMode.Trilinear : FilterMode.Bilinear,
+                    anisoLevel = mips ? 4 : 1
                 };
-                if (isHdr) texture.SetPixels(image.HdrPixels);
-                else texture.SetPixels32(image.Pixels);
-                texture.Apply(false, false);
+                if (isHdr) texture.SetPixels(hdrPixels);
+                else texture.SetPixels32(pixels);
+                texture.Apply(mips, false);
+                // DXT / BC needs sizes in multiples of 4. DuDv / vector data stays raw: compression bends the offsets.
+                if (compression != VtfCompression.Uncompressed && !image.IsVectorData && width % 4 == 0 && height % 4 == 0)
+                {
+                    TextureFormat target = isHdr ? TextureFormat.BC6H
+                        : compression == VtfCompression.HighQuality ? TextureFormat.BC7
+                        : HasAlpha(pixels) ? TextureFormat.DXT5 : TextureFormat.DXT1;
+                    EditorUtility.CompressTexture(texture, target, TextureCompressionQuality.Normal);
+                }
+                if (!readable) texture.Apply(false, true);
                 context.AddObjectToAsset("texture", texture);
                 context.SetMainObject(texture);
                 int columns = image.Columns;
@@ -51,6 +91,52 @@ namespace MdlUnityImporter
             {
                 context.LogImportError("Source VTF texture import failed: " + exception.Message);
             }
+        }
+
+        private static bool HasAlpha(Color32[] pixels)
+        {
+            if (pixels == null) return false;
+            for (int i = 0; i < pixels.Length; i++) if (pixels[i].a < 250) return true;
+            return false;
+        }
+
+        /// <summary>Box-filters to half size (an odd side keeps its size).</summary>
+        private static Color32[] Halve(Color32[] src, ref int width, ref int height)
+        {
+            int w = Mathf.Max(1, width / 2), h = Mathf.Max(1, height / 2);
+            int sx = width > 1 ? 2 : 1, sy = height > 1 ? 2 : 1;
+            Color32[] dst = new Color32[w * h];
+            for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                int r = 0, g = 0, b = 0, a = 0, n = 0;
+                for (int dy = 0; dy < sy; dy++)
+                for (int dx = 0; dx < sx; dx++)
+                {
+                    Color32 c = src[(y * sy + dy) * width + x * sx + dx];
+                    r += c.r; g += c.g; b += c.b; a += c.a; n++;
+                }
+                dst[y * w + x] = new Color32((byte)(r / n), (byte)(g / n), (byte)(b / n), (byte)(a / n));
+            }
+            width = w; height = h;
+            return dst;
+        }
+
+        private static Color[] HalveHdr(Color[] src, ref int width, ref int height)
+        {
+            int w = Mathf.Max(1, width / 2), h = Mathf.Max(1, height / 2);
+            int sx = width > 1 ? 2 : 1, sy = height > 1 ? 2 : 1;
+            Color[] dst = new Color[w * h];
+            for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                Color sum = Color.clear;
+                for (int dy = 0; dy < sy; dy++)
+                for (int dx = 0; dx < sx; dx++) sum += src[(y * sy + dy) * width + x * sx + dx];
+                dst[y * w + x] = sum / (sx * sy);
+            }
+            width = w; height = h;
+            return dst;
         }
 
         // The VTF "normal map" flag is only a mip-generation hint and is often left on colour textures,

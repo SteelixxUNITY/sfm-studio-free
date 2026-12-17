@@ -74,4 +74,5 @@ Shader "Source/BSP Skybox 2D"
         }
     }
     Fallback Off
+    CustomEditor "MdlUnityImporter.SourceBspShaderGUI"
 }

@@ -1,6 +1,6 @@
 # SFM Studio – Terms of Use and License
 
-_Last updated: 9 December 2026_
+_Last updated: 13 December 2026_
 
 By downloading, importing, installing or using SFM Studio (the "Software"), or by activating it with a key, you agree to these terms. If you don't agree, don't use the Software.
 
@@ -8,8 +8,8 @@ By downloading, importing, installing or using SFM Studio (the "Software"), or b
 
 ## 1. Two versions
 
-- **Free version.** The MDL model importer, VTF texture importer, VMT material importer, the Source shaders, and the model / material browser. Free to use, at no cost.
-- **Pro version.** Unlocks every other tool (including the VRChat converter and Quest builder, PCF particles and the particle editor, eyes, flexes, animation, DMX sessions, BSP maps, and the SFM look: fog, AO and scene FX). Unlocked with a paid key bought from the official SFM Studio Ko-fi page.
+- **Free version.** The MDL model importer, VTF texture importer, VMT material importer, the Source shaders, the model / material browser, the SFM eye tools, and the VRChat avatar converter for PC (faces, eyes, shape keys, locomotion and the upload-size fixer). Free to use, at no cost.
+- **Pro version.** Unlocks every other tool (including Quest / Android builds, PCF effects on avatars, PCF particles and the particle editor, flex editing, animation, DMX sessions, BSP maps, and the SFM look: fog, AO and scene FX). Unlocked with a paid key bought from the official SFM Studio Ko-fi page.
 
 ## 2. Your license
 
