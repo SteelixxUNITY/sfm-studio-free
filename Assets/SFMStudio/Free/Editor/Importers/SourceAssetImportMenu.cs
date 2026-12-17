@@ -558,8 +558,12 @@ namespace MdlUnityImporter
                 // unless the user explicitly asks to rebuild materials from their VMTs.
                 bool allowSourceResync = SourceSfmImportOptions.ForceMaterialResync &&
                     (sameGeneratedSourceShader || changingGeneratedSourceShader);
+                // A material nobody edited since SFM Studio made it is refreshed whenever the VMT import
+                // improves (after an update), so old imports pick up fixes without deleting anything.
+                bool untouched = importedMaterial != null && importedMaterial.shader != null &&
+                    IsUneditedGeneratedMaterial(existing, importedMaterial);
                 if (importedMaterial != null && importedMaterial.shader != null &&
-                    (ShouldUpgradeMaterial(existing) || allowSourceResync))
+                    (ShouldUpgradeMaterial(existing) || allowSourceResync || untouched))
                 {
                     Dictionary<string, Color> keptColors = new Dictionary<string, Color>();
                     Dictionary<string, float> keptFloats = new Dictionary<string, float>();
@@ -573,6 +577,7 @@ namespace MdlUnityImporter
                     foreach (KeyValuePair<string, float> kept in keptFloats)
                         if (existing.HasProperty(kept.Key)) existing.SetFloat(kept.Key, kept.Value);
                     existing.name = Path.GetFileNameWithoutExtension(normalizedVmtPath);
+                    StampGenerated(existing);
                     EditorUtility.SetDirty(existing);
                 }
                 else FillMissingTextures(existing, importedMaterial);
@@ -598,8 +603,97 @@ namespace MdlUnityImporter
             }
 
             Material editable = new Material(imported) { name = Path.GetFileNameWithoutExtension(normalizedVmtPath) };
+            StampGenerated(editable);
             AssetDatabase.CreateAsset(editable, materialAssetPath);
             return materialAssetPath;
+        }
+
+        private const string GeneratedTag = "SfmStudioGenerated";
+
+        /// <summary>
+        /// Marks an editable material with a fingerprint of what SFM Studio generated. If the fingerprint still
+        /// matches later, nobody edited it, and a re-import / update may safely refresh it.
+        /// </summary>
+        internal static void StampGenerated(Material material)
+        {
+            if (material == null) return;
+            material.SetOverrideTag(GeneratedTag, "");
+            material.SetOverrideTag(GeneratedTag, Fingerprint(material));
+        }
+
+        /// <summary>
+        /// True when an existing editable material can be replaced without losing anything the user did:
+        /// it still matches its generated fingerprint, or (older imports, made before fingerprints) it is a
+        /// blank fallback - no textures but a reflection cube - while the VMT now imports with a different shader.
+        /// </summary>
+        internal static bool IsUneditedGeneratedMaterial(Material existing, Material imported)
+        {
+            if (existing == null || existing.shader == null) return false;
+            string stamp = existing.GetTag(GeneratedTag, false, "");
+            if (!string.IsNullOrEmpty(stamp))
+            {
+                existing.SetOverrideTag(GeneratedTag, "");
+                string now = Fingerprint(existing);
+                existing.SetOverrideTag(GeneratedTag, stamp);
+                return string.Equals(stamp, now, StringComparison.Ordinal);
+            }
+            if (imported == null || imported.shader == null || imported.shader == existing.shader) return false;
+            if (!IsGeneratedSourceShader(existing.shader.name)) return false;
+            // (A map's cubemap patch still fills the reflection cube: that one is generated too, not an edit.)
+            foreach (string property in existing.GetTexturePropertyNames())
+            {
+                Texture texture = existing.GetTexture(property);
+                if (texture != null && texture.dimension != UnityEngine.Rendering.TextureDimension.Cube) return false;
+            }
+            return true;
+        }
+
+        private static string Fingerprint(Material material)
+        {
+            System.Text.StringBuilder text = new System.Text.StringBuilder();
+            text.Append(material.shader != null ? material.shader.name : "").Append('|').Append(material.renderQueue).Append('|');
+            string[] keywords = material.shaderKeywords;
+            Array.Sort(keywords, StringComparer.Ordinal);
+            text.Append(string.Join(",", keywords)).Append('|');
+            Shader shader = material.shader;
+            int count = shader != null ? shader.GetPropertyCount() : 0;
+            for (int i = 0; i < count; i++)
+            {
+                string name = shader.GetPropertyName(i);
+                text.Append(name).Append('=');
+                switch (shader.GetPropertyType(i))
+                {
+                    case UnityEngine.Rendering.ShaderPropertyType.Color:
+                        Color c = material.GetColor(name);
+                        text.Append(Round(c.r)).Append(',').Append(Round(c.g)).Append(',').Append(Round(c.b)).Append(',').Append(Round(c.a));
+                        break;
+                    case UnityEngine.Rendering.ShaderPropertyType.Vector:
+                        Vector4 v = material.GetVector(name);
+                        text.Append(Round(v.x)).Append(',').Append(Round(v.y)).Append(',').Append(Round(v.z)).Append(',').Append(Round(v.w));
+                        break;
+                    case UnityEngine.Rendering.ShaderPropertyType.Texture:
+                        Texture t = material.GetTexture(name);
+                        string guid; long local;
+                        text.Append(t != null && AssetDatabase.TryGetGUIDAndLocalFileIdentifier(t, out guid, out local) ? guid + ":" + local : (t != null ? t.name : ""));
+                        Vector2 o = material.GetTextureOffset(name), sc = material.GetTextureScale(name);
+                        text.Append('@').Append(Round(o.x)).Append(',').Append(Round(o.y)).Append(',').Append(Round(sc.x)).Append(',').Append(Round(sc.y));
+                        break;
+                    default:
+                        text.Append(Round(material.GetFloat(name)));
+                        break;
+                }
+                text.Append(';');
+            }
+            using (System.Security.Cryptography.SHA1 sha = System.Security.Cryptography.SHA1.Create())
+            {
+                byte[] hash = sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(text.ToString()));
+                return BitConverter.ToString(hash, 0, 10).Replace("-", "");
+            }
+        }
+
+        private static string Round(float value)
+        {
+            return value.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture);
         }
 
         /// <summary>Creates a standalone editable .mat from an imported MDL material without replacing existing edits.</summary>
@@ -1030,6 +1124,10 @@ namespace MdlUnityImporter
                 normalized = normalized.Substring(1);
             if (normalized.EndsWith(".vmt", StringComparison.OrdinalIgnoreCase))
                 normalized = normalized.Substring(0, normalized.Length - 4);
+            // vbsp writes cubemap patches as "include" "materials/foo/bar.vmt": game-root relative, while
+            // every root searched here already is a materials folder.
+            if (normalized.StartsWith("materials/", StringComparison.OrdinalIgnoreCase))
+                normalized = normalized.Substring("materials/".Length);
 
             List<string> roots = new List<string>();
             string currentRoot = FindMaterialsDirectory(sourceVmtPath);

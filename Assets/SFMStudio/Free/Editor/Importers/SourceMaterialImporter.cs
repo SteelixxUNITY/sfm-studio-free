@@ -14,7 +14,7 @@ using UnityEngine.Rendering;
 namespace MdlUnityImporter
 {
     /// <summary>Imports Source 1 KeyValues VMT materials, including six-sided skybox materials.</summary>
-    [ScriptedImporter(15, "vmt")] // 15: Water -> Source/Water (depth fog, fresnel reflection, animated normals). 14: texture paths resolved in on-disk case + import textures first (white props). 13: Water -> refract + DuDv flow. 12: SFM picks the <shader>_hdr_dx9/_dx9 fallback block; $envmapcontrast/saturation
+    [ScriptedImporter(16, "vmt")] // 16: patch "include" with a "materials/" prefix (map cubemap patches: water, glass) resolves. 15: Water -> Source/Water (depth fog, fresnel reflection, animated normals). 14: texture paths resolved in on-disk case + import textures first (white props). 13: Water -> refract + DuDv flow. 12: SFM picks the <shader>_hdr_dx9/_dx9 fallback block; $envmapcontrast/saturation
     public sealed class SourceVmtImporter : ScriptedImporter
     {
         public override void OnImportAsset(AssetImportContext context)
@@ -157,6 +157,9 @@ namespace MdlUnityImporter
                 normalized = normalized.Substring(1);
             if (normalized.EndsWith(".vmt", StringComparison.OrdinalIgnoreCase))
                 normalized = normalized.Substring(0, normalized.Length - 4);
+            // Map cubemap patches (vbsp) include "materials/foo/bar.vmt", relative to the game root.
+            if (normalized.StartsWith("materials/", StringComparison.OrdinalIgnoreCase))
+                normalized = normalized.Substring("materials/".Length);
 
             List<string> candidates = new List<string>();
             string currentDir = Path.GetDirectoryName(currentAssetPath).Replace('\\', '/');

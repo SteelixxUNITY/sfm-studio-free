@@ -101,7 +101,37 @@ namespace MdlUnityImporter
 
         private static readonly int WorldGradeId = Shader.PropertyToID("_SourceBspWorldGrade");
 
-        private void OnEnable() { ApplyWorldGrade(); }
+        // 1: scene ambient / dark-room floor no longer use light_environment's sky blue as is (blue props).
+        [SerializeField, HideInInspector] private int ambientVersion;
+
+        private void OnEnable()
+        {
+            UpgradeAmbient();
+            ApplyWorldGrade();
+        }
+
+        /// <summary>
+        /// Maps imported before the ambient fix carry the sky-blue scene ambient and floor. Swap them for the new
+        /// values, but only where they still equal what the importer wrote (hand-picked colours are kept).
+        /// </summary>
+        private void UpgradeAmbient()
+        {
+            if (ambientVersion >= 1) return;
+            ambientVersion = 1;
+            SourceBspMapInfo info = GetComponentInChildren<SourceBspMapInfo>(true);
+            if (info == null || !initialized) return;
+            bool changed = false;
+            if (Near(ambientColor, info.ambientColor.gamma)) { ambientColor = SourceBspAmbientLighting.SceneAmbientFromSky(info.ambientColor); changed = true; }
+            if (Near(ambientFloor, info.ambientColor * 0.25f)) { ambientFloor = SourceBspAmbientLighting.FloorFromSky(info.ambientColor); changed = true; }
+            SourceBspAmbientLighting ambient = GetComponent<SourceBspAmbientLighting>();
+            if (ambient != null && Near(ambient.ambientFloor, info.ambientColor * 0.25f)) ambient.ambientFloor = ambientFloor;
+            if (changed && isActiveAndEnabled) Apply();
+        }
+
+        private static bool Near(Color a, Color b)
+        {
+            return Mathf.Abs(a.r - b.r) < 0.003f && Mathf.Abs(a.g - b.g) < 0.003f && Mathf.Abs(a.b - b.b) < 0.003f;
+        }
 
         private void OnDisable()
         {
@@ -131,8 +161,8 @@ namespace MdlUnityImporter
                 sunColor = info.sunColor.gamma;
                 sunIntensity = info.sunIntensity;
                 SetSunFromRotation(info.sunRotation);
-                ambientColor = info.ambientColor.gamma;
-                ambientFloor = info.ambientColor * 0.25f;
+                ambientColor = SourceBspAmbientLighting.SceneAmbientFromSky(info.ambientColor);
+                ambientFloor = SourceBspAmbientLighting.FloorFromSky(info.ambientColor);
                 skyMaterial = info.skyMaterial;
                 fogEnabled = info.fogEnabled;
                 fogColor = info.fogColor;

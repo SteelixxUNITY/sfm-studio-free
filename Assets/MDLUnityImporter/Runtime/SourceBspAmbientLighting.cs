@@ -35,8 +35,8 @@ namespace MdlUnityImporter
         [Range(0f, 1f)] public float ambientMin = 0.3f;
         [Tooltip("r_ambientfactor: the most the ambient is multiplied by.")]
         [Range(1f, 10f)] public float ambientFactor = 5f;
-        [Tooltip("Light added where VRAD baked no ambient at all (sealed rooms), like r_ambientfraction's share of the " +
-                 "map's light. Set by the importer from light_environment's ambient.")]
+        [Tooltip("Least ambient brightness for a model where VRAD baked (almost) none (sealed rooms). Only its brightness " +
+                 "is used: it is added as grey, so it never tints props. Set by the importer from light_environment's ambient.")]
         public Color ambientFloor = new Color(0.03f, 0.04f, 0.06f, 1f);
 
         private static readonly List<SourceBspAmbientLighting> Active = new List<SourceBspAmbientLighting>();
@@ -129,8 +129,39 @@ namespace MdlUnityImporter
                 float factor = Mathf.Min(ambientFactor, ambientMin / average);
                 for (int k = 0; k < 6; k++) cube[k] *= factor;
             }
-            Vector3 floor = new Vector3(ambientFloor.r, ambientFloor.g, ambientFloor.b) * intensity;
-            for (int k = 0; k < 6; k++) cube[k] = Vector3.Max(cube[k], floor);
+            // The floor only lifts brightness, in grey: a per-channel max with a sky-coloured floor tinted every
+            // prop in a dark room blue (the blue channel was clamped up while red and green came from VRAD).
+            float floor = Luminance(ambientFloor) * intensity;
+            for (int k = 0; k < 6; k++)
+            {
+                float lum = cube[k].x * 0.2126f + cube[k].y * 0.7152f + cube[k].z * 0.0722f;
+                if (lum < floor) cube[k] += Vector3.one * (floor - lum);
+            }
+        }
+
+        private static float Luminance(Color c) { return c.r * 0.2126f + c.g * 0.7152f + c.b * 0.0722f; }
+
+        /// <summary>The dark-room floor for a map whose light_environment ambient (sky light, linear) is <paramref name="sky"/>: grey, a quarter of its brightness.</summary>
+        public static Color FloorFromSky(Color sky)
+        {
+            float l = Luminance(sky) * 0.25f;
+            return new Color(l, l, l, 1f);
+        }
+
+        /// <summary>
+        /// The flat scene ambient (gamma, for RenderSettings) for things the map's ambient cubes do not light. The
+        /// light_environment ambient is the SKY's light - deep blue on day maps - which Source only bakes into the
+        /// ambient cubes where the sky is seen. Used flat, from every side, it turned everything blue; keep its
+        /// brightness and a hint of its colour.
+        /// </summary>
+        public static Color SceneAmbientFromSky(Color sky)
+        {
+            float l = Luminance(sky);
+            Color grey = new Color(l, l, l, 1f);
+            Color c = Color.Lerp(grey, new Color(sky.r, sky.g, sky.b, 1f), 0.25f) * 0.6f;
+            c = c.gamma;
+            c.a = 1f;
+            return c;
         }
 
         private void Accumulate(int sample, Vector3 p, Vector3[] cube, ref float total)
