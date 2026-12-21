@@ -39,6 +39,8 @@ namespace MdlUnityImporter
         // Preview mode: nothing is saved, every generated object goes in this list (hidden, caller destroys them).
         private readonly List<UnityEngine.Object> transientObjects;
         private bool Transient { get { return transientObjects != null; } }
+        /// <summary>Preview mode: textures already read on a worker thread (see <see cref="SourceParticleImage"/>), by VTF path.</summary>
+        public Dictionary<string, SourceParticleImage> Images;
 
         private sealed class TextureInfo
         {
@@ -133,6 +135,26 @@ namespace MdlUnityImporter
             return info;
         }
 
+        /// <summary>Adds the VTF files <see cref="Build"/> will read for this material, so they can be decoded in the background first.</summary>
+        public void CollectTextures(string materialName, HashSet<string> vtfPaths)
+        {
+            try
+            {
+                string vmtPath = SourceMaterialImportUtility.ResolveSourceVmt(materialName, pcfPath);
+                if (string.IsNullOrEmpty(vmtPath)) return;
+                SourceVmtData vmt = ReadVmtWithIncludes(vmtPath);
+                string shaderName = (vmt.Shader ?? string.Empty).ToLowerInvariant();
+                bool refract = shaderName == "refract" || shaderName == "spritecardrefract";
+                foreach (string texture in new[] { vmt.Get("$basetexture"), refract ? FirstNonEmpty(vmt.Get("$normalmap"), vmt.Get("$bumpmap"), vmt.Get("$dudvmap")) : vmt.Get("$ramptexture") })
+                {
+                    if (string.IsNullOrWhiteSpace(texture)) continue;
+                    string vtf = SourceMaterialImportUtility.ResolveSourceVtf(vmtPath, texture, pcfPath);
+                    if (!string.IsNullOrEmpty(vtf)) vtfPaths.Add(vtf);
+                }
+            }
+            catch (Exception) { }   // Build reports what is wrong with the material
+        }
+
         private void ConfigureSpriteCard(Material material, SourceVmtData vmt, string vmtPath, TextureInfo baseTexture, SourcePcfMaterial info)
         {
             if (baseTexture != null)
@@ -144,8 +166,9 @@ namespace MdlUnityImporter
             }
             else
             {
-                material.SetTexture("_MainTex", GetSoftDot());
-                if (!string.IsNullOrWhiteSpace(vmt.Get("$basetexture")))
+                bool expected = SourceMissing.Expected(vmt.Get("$basetexture"));
+                material.SetTexture("_MainTex", expected ? Checkerboard() : GetSoftDot());
+                if (expected)
                     result.warnings.Add("Texture not found: " + vmt.Get("$basetexture") + " (from " + Path.GetFileName(vmtPath) + ").");
             }
 
@@ -282,6 +305,17 @@ namespace MdlUnityImporter
             TextureInfo info = new TextureInfo();
             try
             {
+                SourceParticleImage ready;
+                if (Transient && Images != null && Images.TryGetValue(vtfPath, out ready) && ready != null)
+                {
+                    info.sheet = ready.Sheet;
+                    info.width = ready.SourceWidth;
+                    info.height = ready.SourceHeight;
+                    info.texture = ready.CreateTexture(Path.GetFileNameWithoutExtension(vtfPath), normalMap);
+                    transientObjects.Add(info.texture);
+                    textures[vtfPath] = info;
+                    return info;
+                }
                 byte[] bytes = File.ReadAllBytes(vtfPath);
                 SourceVtfHeader header;
                 SourceVtfSheetReader.TryReadHeader(bytes, out header);
@@ -392,10 +426,13 @@ namespace MdlUnityImporter
                 SourceSpriteCardBlend.Apply(material, 0);
                 return SaveMaterial(material, null, "_missing/vgui_white");
             }
-            material.SetTexture("_MainTex", GetSoftDot());
-            SourceSpriteCardBlend.Apply(material, 1);
+            // like SFM: every particle shows as a pink and black square
+            material.SetTexture("_MainTex", Checkerboard());
+            SourceSpriteCardBlend.Apply(material, 0);
             return SaveMaterial(material, null, "_missing/" + NormalizeName(materialName));
         }
+
+        private Texture2D Checkerboard() { return Transient ? SourceMissing.Texture : SourceMissing.Asset != null ? SourceMissing.Asset : GetSoftDot(); }
 
         private Texture2D GetSoftDot()
         {
@@ -549,6 +586,75 @@ namespace MdlUnityImporter
         public int height;
         public int flags;
         public int frames;
+    }
+
+    /// <summary>A particle texture read and shrunk on a worker thread, ready to become a preview texture on the main thread.</summary>
+    internal sealed class SourceParticleImage
+    {
+        public int SourceWidth, SourceHeight, Width, Height;
+        public Color32[] Pixels;
+        public SourceSheet Sheet;
+        public SourceVtfHeader Header;
+
+        /// <summary>Safe to call from any thread. Returns null when the file can't be read.</summary>
+        public static SourceParticleImage Read(string vtfPath, int maxSize)
+        {
+            try
+            {
+                byte[] bytes = File.ReadAllBytes(vtfPath);
+                SourceParticleImage result = new SourceParticleImage();
+                SourceVtfSheetReader.TryReadHeader(bytes, out result.Header);
+                result.Sheet = SourceVtfSheetReader.ReadSheet(bytes);
+                SourceVtfImage image = SourceVtfImage.Read(bytes);
+                result.SourceWidth = result.Width = image.Width;
+                result.SourceHeight = result.Height = image.Height;
+                result.Pixels = image.Pixels;
+                int step = 1;
+                while (Mathf.Max(image.Width, image.Height) / step > maxSize) step *= 2;
+                if (step > 1 && image.Width >= step && image.Height >= step) result.Shrink(step);
+                return result;
+            }
+            catch (Exception) { return null; }
+        }
+
+        private void Shrink(int step)
+        {
+            int width = Width / step, height = Height / step, count = step * step;
+            Color32[] small = new Color32[width * height];
+            for (int y = 0; y < height; y++)
+                for (int x = 0; x < width; x++)
+                {
+                    int r = 0, g = 0, b = 0, a = 0;
+                    for (int sy = 0; sy < step; sy++)
+                    {
+                        int row = (y * step + sy) * Width + x * step;
+                        for (int sx = 0; sx < step; sx++)
+                        {
+                            Color32 c = Pixels[row + sx];
+                            r += c.r; g += c.g; b += c.b; a += c.a;
+                        }
+                    }
+                    small[y * width + x] = new Color32((byte)(r / count), (byte)(g / count), (byte)(b / count), (byte)(a / count));
+                }
+            Pixels = small;
+            Width = width;
+            Height = height;
+        }
+
+        public Texture2D CreateTexture(string name, bool linear)
+        {
+            Texture2D texture = new Texture2D(Width, Height, TextureFormat.RGBA32, (Header.flags & SourceVtfHeader.FlagNoMip) == 0, linear)
+            {
+                name = name,
+                hideFlags = HideFlags.HideAndDontSave,
+                wrapModeU = (Header.flags & SourceVtfHeader.FlagClampS) != 0 ? TextureWrapMode.Clamp : TextureWrapMode.Repeat,
+                wrapModeV = (Header.flags & SourceVtfHeader.FlagClampT) != 0 ? TextureWrapMode.Clamp : TextureWrapMode.Repeat,
+                filterMode = (Header.flags & SourceVtfHeader.FlagPointSample) != 0 ? FilterMode.Point : FilterMode.Trilinear
+            };
+            texture.SetPixels32(Pixels);
+            texture.Apply(true, true);
+            return texture;
+        }
     }
 
     /// <summary>Reads the VTF header flags and the sprite sheet resource (tag 0x10 0 0, CSheet format).</summary>

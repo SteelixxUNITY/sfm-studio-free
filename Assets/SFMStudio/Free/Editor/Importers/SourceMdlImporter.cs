@@ -1077,6 +1077,7 @@ namespace MdlUnityImporter
 
         private static Material[] CreateMaterials(AssetImportContext context, List<string> names, List<string> textureDirectories)
         {
+            int named = names.Count;   // the made-up name below is not a missing material
             if (names.Count == 0)
                 names.Add("SourceMaterial");
 
@@ -1147,6 +1148,7 @@ namespace MdlUnityImporter
                     material.SetColor("_BaseColor", Color.white);
                 else if (material.HasProperty("_Color"))
                     material.SetColor("_Color", Color.white);
+                if (i < named) SourceMissing.Mark(material);
                 context.AddObjectToAsset("material_" + i, material);
                 result[i] = material;
             }

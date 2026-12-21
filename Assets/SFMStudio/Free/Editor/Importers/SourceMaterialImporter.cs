@@ -216,6 +216,7 @@ namespace MdlUnityImporter
             if (string.IsNullOrEmpty(irisName)) irisName = source.Get("$iristexture");
             Texture2D iris = LoadTexture(context, irisName);
             Texture2D sclera = LoadTexture(context, source.Get("$basetexture"));
+            if (sclera == null && SourceMissing.Expected(source.Get("$basetexture"))) sclera = SourceMissing.Asset;
             Texture2D cornea = LoadTexture(context, FirstValue(source.Get("$corneatexture"), source.Get("$cornea")));
             Texture2D ambient = LoadTexture(context, FirstValue(source.Get("$ambientoccltexture"), source.Get("$ambientocclusiontexture")));
             Texture2D lightwarp = LoadTexture(context, source.Get("$lightwarptexture"));
@@ -225,6 +226,7 @@ namespace MdlUnityImporter
             // a valid Source texture; it only repairs paths that are easy to resolve.
             if (iris == null && !string.IsNullOrWhiteSpace(irisName))
                 iris = FindSiblingEyeTexture(context, irisName);
+            if (iris == null && SourceMissing.Expected(irisName)) iris = SourceMissing.Asset;
 
             bool hasIris = iris != null;
             bool hasSclera = sclera != null;
@@ -353,6 +355,13 @@ namespace MdlUnityImporter
                     sky.SetTexture("_DownTex", skyFaces[5]);
                     return sky;
                 }
+            }
+
+            // A named texture that isn't there shows SFM's checkerboard instead of plain white
+            if (baseTexture == null && !refract && SourceMissing.Expected(baseTextureName))
+            {
+                baseTexture = SourceMissing.Asset;
+                context.LogImportWarning("Texture not found: " + baseTextureName + " (shown as the pink and black checkerboard). Add its game/content folder under Assets > Source Resource Folders...");
             }
 
             if (SourceParticleMaterialBuilder.IsSpriteCardVmtShader(source.Shader))

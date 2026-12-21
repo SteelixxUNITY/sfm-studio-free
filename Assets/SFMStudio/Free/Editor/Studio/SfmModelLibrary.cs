@@ -586,6 +586,12 @@ namespace SfmStudio
             try
             {
                 string vtf = ResolveBaseTexture(model.MaterialNames[materialIndex], targetSubmesh);
+                if (missingTexture)
+                {
+                    materials[targetSubmesh].mainTexture = SourceMissing.Texture;
+                    materials[targetSubmesh].color = Color.white;
+                    return true;
+                }
                 if (!string.IsNullOrEmpty(vtf))
                 {
                     decodeIndex = targetSubmesh;
@@ -596,12 +602,15 @@ namespace SfmStudio
             return false;
         }
 
+        private bool missingTexture;   // the last ResolveBaseTexture should have found a texture and didn't
+
         private string ResolveBaseTexture(string materialName, int submesh)
         {
+            missingTexture = false;
             string vmt = SourceMaterialImportUtility.ResolveSourceVmt(materialName, mdlPath);
             for (int i = 0; string.IsNullOrEmpty(vmt) && i < model.TextureDirectories.Count; i++)
                 vmt = SourceMaterialImportUtility.ResolveSourceVmt(model.TextureDirectories[i].TrimEnd('/', '\\') + "/" + materialName, mdlPath);
-            if (string.IsNullOrEmpty(vmt)) return null;
+            if (string.IsNullOrEmpty(vmt)) { missingTexture = true; return null; }
 
             string texture = null;
             bool cutout = false;
@@ -627,7 +636,9 @@ namespace SfmStudio
                 material.EnableKeyword("_ALPHATEST_ON");
                 material.renderQueue = (int)RenderQueue.AlphaTest;
             }
-            return SourceMaterialImportUtility.ResolveSourceVtf(vmt, texture, mdlPath);
+            string found = SourceMaterialImportUtility.ResolveSourceVtf(vmt, texture, mdlPath);
+            missingTexture = string.IsNullOrEmpty(found) && SourceMissing.Expected(texture);
+            return found;
         }
 
         public void Draw(Rect rect)

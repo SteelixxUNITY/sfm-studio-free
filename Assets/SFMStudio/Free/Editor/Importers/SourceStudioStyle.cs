@@ -42,6 +42,7 @@ namespace MdlUnityImporter
         public static GUIStyle Toolbar, ToolLabel, PaneHead, PaneTitle, PaneDetail, Viewport, Cell, MiniSegment, MiniActiveSegment,
             SliderThumb, BadgeText, EmptyTitle, EmptyHint, RowName, RowNameSelected, RowFolder, RowMod, SectionHead, SectionTitle,
             TabBar, FlatTab, FlatTabOn, Pill;
+        public static GUIStyle PaneTitleBig;
         private static GUIStyle HeaderDetail;
 
         private static readonly List<Texture2D> textures = new List<Texture2D>();
@@ -152,6 +153,7 @@ namespace MdlUnityImporter
             ToolLabel = new GUIStyle(Section) { alignment = TextAnchor.MiddleLeft, margin = new RectOffset(2, 4, 0, 0), fixedHeight = 20 };
             PaneHead = new GUIStyle { normal = { background = paneHead }, border = bevel };
             PaneTitle = new GUIStyle(Section) { alignment = TextAnchor.MiddleLeft, margin = new RectOffset(0, 0, 0, 0), padding = new RectOffset(8, 0, 0, 0), clipping = TextClipping.Clip };
+            PaneTitleBig = new GUIStyle(EditorStyles.boldLabel) { fontSize = 12, alignment = TextAnchor.MiddleLeft, clipping = TextClipping.Clip, normal = { textColor = Rgb(235, 235, 235) } };
             PaneDetail = new GUIStyle(EditorStyles.miniLabel) { alignment = TextAnchor.MiddleLeft, clipping = TextClipping.Clip, normal = { textColor = MutedText } };
             Viewport = new GUIStyle { normal = { background = viewport }, border = bevel };
             Cell = new GUIStyle { normal = { background = cell }, hover = { background = cellHover }, onNormal = { background = cellOn }, onHover = { background = cellOn }, border = bevel };

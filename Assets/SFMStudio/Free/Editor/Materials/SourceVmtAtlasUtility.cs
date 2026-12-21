@@ -84,6 +84,11 @@ namespace SourceVMTUnity2022
 
         private void OnGUI()
         {
+            using (MdlUnityImporter.SourceStudioSkin.Window(position)) DrawWindow();
+        }
+
+        private void DrawWindow()
+        {
             EditorGUILayout.LabelField("Build a flipbook atlas from numbered frame images", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox("Choose a folder containing only the frames in sequence (for example frame_0001.png, frame_0002.png). PNG, TGA, JPG, and BMP are supported. Export GIF or VTF frames to separate images first. The builder packs them left-to-right from the bottom-left and writes layout metadata for the material inspector.", MessageType.Info);
 

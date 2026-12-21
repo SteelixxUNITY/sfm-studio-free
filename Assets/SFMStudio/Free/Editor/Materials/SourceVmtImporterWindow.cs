@@ -29,6 +29,11 @@ namespace SourceVMTUnity2022
 
         private void OnGUI()
         {
+            using (MdlUnityImporter.SourceStudioSkin.Window(position)) DrawWindow();
+        }
+
+        private void DrawWindow()
+        {
             EditorGUILayout.LabelField("Source VMT → Unity Materials", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox(
                 "Imports common VMT texture and surface settings into custom Source-style ShaderLab materials. " +
@@ -282,6 +287,7 @@ namespace SourceVMTUnity2022
             material.SetOverrideTag("RenderType", "Opaque");
 
             Texture2D baseTexture = LoadTexture(parsed, "basetexture");
+            if (baseTexture == null && MdlUnityImporter.SourceMissing.Expected(parsed.Get("basetexture"))) baseTexture = MdlUnityImporter.SourceMissing.Asset;
             SetTextureIfPresent(material, "_MainTex", baseTexture);
             if (baseTexture != null)
             {

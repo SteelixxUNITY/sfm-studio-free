@@ -59,6 +59,26 @@ namespace SfmStudio
 
         protected override bool CanMultiSelect(TreeViewItem item) { return false; }
 
+        // the pane's own colours: a tree view otherwise fills itself with the editor theme's background
+        protected override void BeforeRowsGUI()
+        {
+            if (Event.current.type == EventType.Repaint)
+                EditorGUI.DrawRect(new Rect(0f, 0f, 10000f, Mathf.Max(totalHeight, 10000f)), SourceStudioStyle.InnerPanelColor);
+        }
+
+        protected override void RowGUI(RowGUIArgs args)
+        {
+            if (Event.current.type == EventType.Repaint)
+            {
+                bool hover = args.rowRect.Contains(Event.current.mousePosition);
+                EditorGUI.DrawRect(args.rowRect, args.selected ? SourceStudioStyle.ActiveTabColor : SourceStudioStyle.InnerPanelColor);
+                if (hover && !args.selected) EditorGUI.DrawRect(args.rowRect, SourceStudioStyle.RowHover);
+                Rect text = args.rowRect;
+                text.xMin += GetContentIndent(args.item);
+                (args.selected ? SourceStudioStyle.RowNameSelected : SourceStudioStyle.RowName).Draw(text, args.label, false, false, false, false);
+            }
+        }
+
         protected override void SelectionChanged(IList<int> selectedIds)
         {
             if (selectedIds.Count == 0 || FolderSelected == null) return;
@@ -224,6 +244,11 @@ namespace SfmStudio
         // ------------------------------------------------------------------ GUI
 
         private void OnGUI()
+        {
+            using (MdlUnityImporter.SourceStudioSkin.Window(position)) DrawWindow();
+        }
+
+        private void DrawWindow()
         {
             wantsMouseMove = true;
             if (Event.current.type == EventType.MouseMove) Repaint();

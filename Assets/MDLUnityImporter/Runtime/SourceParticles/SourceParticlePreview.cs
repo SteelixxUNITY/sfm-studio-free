@@ -99,6 +99,23 @@ namespace MdlUnityImporter
             Collect(root, simulated == definition);
         }
 
+        /// <summary>The random seed of the current run: a new preview made with it plays the same run again.</summary>
+        public uint Seed { get { return seed - 1u; } }
+
+        /// <summary>Plays the current run again from the start up to a time, so scrubbing and editing don't reshuffle the particles.</summary>
+        public void Seek(float seconds)
+        {
+            seed--;
+            Restart();
+            float step = 1f / Mathf.Max(1f, SimulationRate);
+            while (root != null && Time < seconds)
+            {
+                root.Simulate(step);
+                Time += step;
+                TrackEmpty(step);
+            }
+        }
+
         private void Collect(SourceParticleCollection c, bool inside)
         {
             inside |= c.DefinitionIndex == definition;

@@ -27,11 +27,12 @@ SFM Studio updates itself from this repo's releases.
 | VTF texture importer | ✅ | ✅ |
 | VMT material importer + Source shaders | ✅ | ✅ |
 | Unity Standard materials (one click, and back) | ✅ | ✅ |
+| SFM's pink and black checkerboard for missing materials and textures | ✅ | ✅ |
 | **Models**, **Materials** and **Settings** tabs | ✅ | ✅ |
 | **SFM eyes** (eye rigs, eye repair, EYES tab) | ✅ | ✅ |
 | **VRChat avatar converter** (PC): faces, visemes, eyes, shape keys, locomotion, upload-size fixer | ✅ | ✅ |
 | Quest / Android builds, PCF effects on avatars | | ✅ |
-| PCF particles + particle editor | | ✅ |
+| PCF particles: moving pictures of every file, easy particle editor | | ✅ |
 | Face flex editing, animation (ANI) | | ✅ |
 | Rig editor: move / add / delete bones, paint weights | | ✅ |
 | Mesh editor: delete, move or separate parts of any model (MDL, FBX...) | | ✅ |

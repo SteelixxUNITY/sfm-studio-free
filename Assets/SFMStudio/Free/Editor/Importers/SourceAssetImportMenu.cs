@@ -645,7 +645,7 @@ namespace MdlUnityImporter
             foreach (string property in existing.GetTexturePropertyNames())
             {
                 Texture texture = existing.GetTexture(property);
-                if (texture != null && texture.dimension != UnityEngine.Rendering.TextureDimension.Cube) return false;
+                if (!SourceMissing.IsMissing(texture) && texture.dimension != UnityEngine.Rendering.TextureDimension.Cube) return false;
             }
             return true;
         }
@@ -709,9 +709,9 @@ namespace MdlUnityImporter
             bool changed = false;
             foreach (string property in imported.GetTexturePropertyNames())
             {
-                if (!existing.HasProperty(property) || existing.GetTexture(property) != null) continue;
+                if (!existing.HasProperty(property) || !SourceMissing.IsMissing(existing.GetTexture(property))) continue;
                 Texture texture = imported.GetTexture(property);
-                if (texture == null) continue;
+                if (texture == null || texture == existing.GetTexture(property)) continue;
                 existing.SetTexture(property, texture);
                 changed = true;
             }
@@ -786,6 +786,7 @@ namespace MdlUnityImporter
         {
             if (material == null || material.shader == null) return true;
             if (SourceStandardMaterials.IsConverted(material)) return false; // made Standard on purpose
+            if (SourceMissing.IsMarked(material)) return true;   // made while its VMT was missing
             string shaderName = material.shader.name;
             return string.Equals(shaderName, "Standard", StringComparison.OrdinalIgnoreCase) ||
                    string.Equals(shaderName, "Universal Render Pipeline/Lit", StringComparison.OrdinalIgnoreCase) ||
@@ -1507,6 +1508,11 @@ namespace MdlUnityImporter
         }
 
         private void OnGUI()
+        {
+            using (MdlUnityImporter.SourceStudioSkin.Window(position)) DrawWindow();
+        }
+
+        private void DrawWindow()
         {
             EditorGUILayout.HelpBox("Add Source game or extracted content folders. The importer searches each folder's materials tree for MDL-referenced VMTs and their VTF textures.", MessageType.Info);
             scroll = EditorGUILayout.BeginScrollView(scroll);

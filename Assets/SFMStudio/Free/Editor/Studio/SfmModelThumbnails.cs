@@ -45,7 +45,7 @@ namespace SfmStudio
             public List<Vector3> Positions, Normals;
             public List<Vector2> Uvs;
             public List<List<int>> Triangles;
-            public bool[] Cutout;
+            public bool[] Cutout, Missing;
         }
 
         private readonly Dictionary<string, Texture2D> loaded = new Dictionary<string, Texture2D>(StringComparer.OrdinalIgnoreCase);
@@ -163,7 +163,7 @@ namespace SfmStudio
             {
                 FileInfo info = new FileInfo(mdlPath);
                 if (!info.Exists) return null;
-                string key = mdlPath.ToLowerInvariant() + "|" + info.Length + "|" + info.LastWriteTimeUtc.Ticks + "|v1";
+                string key = mdlPath.ToLowerInvariant() + "|" + info.Length + "|" + info.LastWriteTimeUtc.Ticks + "|v2";
                 using (MD5 md5 = MD5.Create())
                 {
                     byte[] hash = md5.ComputeHash(Encoding.UTF8.GetBytes(key));
@@ -238,6 +238,7 @@ namespace SfmStudio
                 // texture files are looked up here (needs editor settings), decoded on a worker thread
                 string[] textureFiles = new string[job.Triangles.Count];
                 job.Cutout = new bool[job.Triangles.Count];
+                job.Missing = new bool[job.Triangles.Count];
                 List<int> order = new List<int>();
                 for (int i = 0; i < job.Triangles.Count; i++) order.Add(i);
                 order.Sort((a, b) => job.Triangles[b].Count.CompareTo(job.Triangles[a].Count));
@@ -341,7 +342,7 @@ namespace SfmStudio
             string vmt = SourceMaterialImportUtility.ResolveSourceVmt(materialName, job.Path);
             for (int i = 0; string.IsNullOrEmpty(vmt) && i < model.TextureDirectories.Count; i++)
                 vmt = SourceMaterialImportUtility.ResolveSourceVmt(model.TextureDirectories[i].TrimEnd('/', '\\') + "/" + materialName, job.Path);
-            if (string.IsNullOrEmpty(vmt)) return null;
+            if (string.IsNullOrEmpty(vmt)) { job.Missing[submesh] = true; return null; }
 
             string texture = null;
             string current = vmt;
@@ -356,7 +357,10 @@ namespace SfmStudio
                 if (string.IsNullOrEmpty(include)) include = data.Get("include");
                 current = string.IsNullOrEmpty(include) ? null : SourceMaterialImportUtility.ResolveIncludedVmt(current, include);
             }
-            return string.IsNullOrEmpty(texture) ? null : SourceMaterialImportUtility.ResolveSourceVtf(vmt, texture, job.Path);
+            if (string.IsNullOrEmpty(texture)) return null;
+            string vtf = SourceMaterialImportUtility.ResolveSourceVtf(vmt, texture, job.Path);
+            job.Missing[submesh] = string.IsNullOrEmpty(vtf) && SourceMissing.Expected(texture);
+            return vtf;
         }
 
         /// <summary>Worker thread: decode each VTF and shrink it, a thumbnail never needs more than 256 pixels.</summary>
@@ -426,6 +430,11 @@ namespace SfmStudio
                             material.EnableKeyword("_ALPHATEST_ON");
                             material.renderQueue = (int)RenderQueue.AlphaTest;
                         }
+                    }
+                    else if (job.Missing != null && i < job.Missing.Length && job.Missing[i])
+                    {
+                        material.mainTexture = SourceMissing.Texture;
+                        material.color = Color.white;
                     }
                     materials.Add(material);
                 }
