@@ -10,123 +10,144 @@ namespace MdlUnityImporter
 {
     /// <summary>
     /// Shared "Source Filmmaker" look for every SFM tool window and inspector (SFM Studio, Particle Editor,
-    /// SFM -> VRChat, material and component inspectors): SFM's dark charcoal panels and amber/gold highlights,
-    /// with the bevelled, softly graded buttons and tabs of SFM's Qt interface.
+    /// SFM -> VRChat, material and component inspectors). Colours and shapes follow SFM's own interface: flat charcoal
+    /// panels, softly bevelled grey buttons, small framed tabs, dark list headers and slate-blue selection.
     /// </summary>
     internal static class SourceStudioStyle
     {
-        // ---- palette (SFM: charcoal greys + amber)
-        public static readonly Color Gold = new Color(0.91f, 0.54f, 0.12f, 1f);
-        public static readonly Color GoldBright = new Color(1f, 0.68f, 0.22f, 1f);
-        public static readonly Color GoldDark = new Color(0.55f, 0.32f, 0.07f, 1f);
-        public static readonly Color HeaderColor = new Color(0.15f, 0.155f, 0.16f, 1f);
-        public static readonly Color PanelColor = new Color(0.19f, 0.195f, 0.20f, 1f);
-        public static readonly Color InnerPanelColor = new Color(0.12f, 0.125f, 0.13f, 1f);
-        public static readonly Color TabColor = new Color(0.22f, 0.225f, 0.23f, 1f);
-        public static readonly Color ActiveTabColor = new Color(0.62f, 0.37f, 0.10f, 1f);
-        public static readonly Color MutedText = new Color(0.70f, 0.71f, 0.72f, 1f);
-        public static readonly Color Text = new Color(0.88f, 0.88f, 0.88f, 1f);
-        public static readonly Color Line = new Color(0.07f, 0.07f, 0.075f, 1f);
-        public static readonly Color RowAlt = new Color(1f, 1f, 1f, 0.025f);
-        public static readonly Color RowHover = new Color(1f, 0.68f, 0.22f, 0.10f);
+        // ---- palette. The names stay as they are: released Pro builds read these fields.
+        public static readonly Color Gold = Rgb(138, 149, 186);          // accent: SFM's slate blue
+        public static readonly Color GoldBright = Rgb(255, 251, 209);    // text and frame of the selected item
+        public static readonly Color GoldDark = Rgb(70, 77, 96);
+        public static readonly Color HeaderColor = Rgb(50, 50, 50);
+        public static readonly Color PanelColor = Rgb(54, 54, 54);
+        public static readonly Color InnerPanelColor = Rgb(38, 38, 39);
+        public static readonly Color TabColor = Rgb(46, 46, 46);
+        public static readonly Color ActiveTabColor = Rgb(79, 86, 104);
+        public static readonly Color MutedText = Rgb(158, 158, 158);
+        public static readonly Color Text = Rgb(205, 205, 205);
+        public static readonly Color Line = Rgb(28, 28, 28);
+        public static readonly Color RowAlt = new Color(1f, 1f, 1f, 0.028f);
+        public static readonly Color RowHover = new Color(1f, 1f, 1f, 0.06f);
         public static readonly Color Good = new Color(0.47f, 0.80f, 0.42f, 1f);
         public static readonly Color Warn = new Color(0.98f, 0.74f, 0.28f, 1f);
         public static readonly Color Bad = new Color(0.95f, 0.40f, 0.34f, 1f);
+        private static readonly Color Frame = Rgb(78, 78, 78);           // thin light frame around panels and lists
+        private static readonly Color HeadText = Rgb(212, 212, 212);
+
+        private static Color Rgb(int r, int g, int b) { return new Color(r / 255f, g / 255f, b / 255f, 1f); }
 
         public static GUIStyle Header, Brand, Title, Subtitle, Corner, Section, Caption, Panel, Tab, ActiveTab, Chip, Button, ActiveButton, Stat;
         public static GUIStyle Primary, Card, CardTitle, Segment, ActiveSegment, Log, DropZone;
         public static GUIStyle Toolbar, ToolLabel, PaneHead, PaneTitle, PaneDetail, Viewport, Cell, MiniSegment, MiniActiveSegment,
             SliderThumb, BadgeText, EmptyTitle, EmptyHint, RowName, RowNameSelected, RowFolder, RowMod, SectionHead, SectionTitle,
             TabBar, FlatTab, FlatTabOn, Pill;
+        private static GUIStyle HeaderDetail;
 
         private static readonly List<Texture2D> textures = new List<Texture2D>();
         private static readonly Dictionary<string, int> SelectedTabs = new Dictionary<string, int>();
 
         public static void Ensure()
         {
-            if (Header != null && textures.Count > 0 && textures[0] != null) return;
+            if (Header != null && HeaderDetail != null && textures.Count > 0 && textures[0] != null) return;
             textures.Clear();
 
-            // graded, bevelled backgrounds (9-sliced so the 1px highlight / shadow stay crisp)
-            Texture2D header = Grad(new Color(0.155f, 0.16f, 0.165f), new Color(0.14f, 0.145f, 0.15f), Line, new Color(1f, 1f, 1f, 0.03f));
-            Texture2D panel = Grad(new Color(0.195f, 0.2f, 0.205f), new Color(0.185f, 0.19f, 0.195f), Line, new Color(1f, 1f, 1f, 0.04f));
-            Texture2D inner = Grad(InnerPanelColor, InnerPanelColor, Line, new Color(0f, 0f, 0f, 0.25f));
-            Texture2D tab = Grad(new Color(0.255f, 0.26f, 0.265f), new Color(0.225f, 0.23f, 0.235f), Line, new Color(1f, 1f, 1f, 0.07f));
-            Texture2D tabHover = Grad(new Color(0.305f, 0.31f, 0.315f), new Color(0.27f, 0.275f, 0.28f), new Color(0.40f, 0.26f, 0.09f), new Color(1f, 1f, 1f, 0.10f));
-            Texture2D tabDown = Grad(new Color(0.17f, 0.175f, 0.18f), new Color(0.22f, 0.225f, 0.23f), Line, new Color(0f, 0f, 0f, 0.3f));
-            Texture2D gold = Grad(new Color(0.84f, 0.51f, 0.14f), new Color(0.70f, 0.41f, 0.10f), new Color(0.25f, 0.13f, 0.02f), new Color(1f, 0.85f, 0.5f, 0.45f));
-            Texture2D goldHover = Grad(new Color(0.93f, 0.59f, 0.19f), new Color(0.78f, 0.47f, 0.13f), new Color(0.25f, 0.13f, 0.02f), new Color(1f, 0.9f, 0.6f, 0.55f));
-            Texture2D goldDown = Grad(new Color(0.55f, 0.31f, 0.07f), new Color(0.75f, 0.45f, 0.12f), new Color(0.25f, 0.13f, 0.02f), new Color(0f, 0f, 0f, 0.3f));
-            Texture2D card = Grad(new Color(0.205f, 0.21f, 0.215f), new Color(0.18f, 0.185f, 0.19f), Line, new Color(1f, 1f, 1f, 0.05f));
-            Texture2D drop = Grad(new Color(0.11f, 0.115f, 0.12f), new Color(0.13f, 0.135f, 0.14f), new Color(0.40f, 0.26f, 0.09f), new Color(0f, 0f, 0f, 0.2f));
+            // graded, bevelled backgrounds (9-sliced so the 1px frame stays crisp)
+            Color none = new Color(0f, 0f, 0f, 0f);
+            Texture2D header = Grad(Rgb(66, 67, 68), Rgb(44, 44, 45), Rgb(34, 34, 34), new Color(1f, 1f, 1f, 0.05f));
+            Texture2D panel = Grad(Rgb(58, 58, 58), Rgb(55, 55, 55), Frame, none);
+            Texture2D inner = Grad(InnerPanelColor, InnerPanelColor, Rgb(70, 70, 70), none);
+            Texture2D tab = Grad(Rgb(90, 88, 86), Rgb(76, 75, 74), Rgb(110, 109, 106), none);
+            Texture2D tabHover = Grad(Rgb(99, 97, 95), Rgb(82, 81, 79), Rgb(132, 129, 125), none);
+            Texture2D tabDown = Grad(Rgb(34, 33, 33), Rgb(46, 46, 46), Rgb(109, 104, 99), none);
+            Texture2D check = Grad(Rgb(44, 47, 56), Rgb(60, 65, 79), Rgb(124, 133, 158), none);
+            Texture2D checkHover = Grad(Rgb(50, 53, 63), Rgb(67, 73, 89), Rgb(150, 160, 187), none);
+            Texture2D main = Grad(Rgb(93, 102, 125), Rgb(70, 77, 96), Rgb(124, 133, 158), none);
+            Texture2D mainHover = Grad(Rgb(106, 116, 142), Rgb(80, 88, 109), Rgb(150, 160, 187), none);
+            Texture2D mainDown = Grad(Rgb(56, 62, 78), Rgb(70, 77, 96), Rgb(124, 133, 158), none);
+            Texture2D card = panel;
+            Texture2D drop = Grad(Rgb(42, 42, 43), Rgb(46, 46, 47), Rgb(98, 104, 122), none);
             RectOffset bevel = new RectOffset(2, 2, 2, 2);
 
-            Header = new GUIStyle { normal = { background = header }, border = bevel, padding = new RectOffset(12, 10, 8, 8), margin = new RectOffset(0, 0, 0, 0) };
-            Brand = new GUIStyle(EditorStyles.miniLabel) { fontSize = 9, fontStyle = FontStyle.Bold, padding = new RectOffset(0, 0, 0, 0), normal = { textColor = new Color(0.85f, 0.58f, 0.26f, 1f) } };
-            Title = new GUIStyle(EditorStyles.boldLabel) { fontSize = 15, fontStyle = FontStyle.Bold, normal = { textColor = new Color(1f, 0.92f, 0.78f, 1f) } };
+            Header = new GUIStyle { normal = { background = header }, border = bevel, padding = new RectOffset(10, 10, 6, 6), margin = new RectOffset(0, 0, 0, 0) };
+            Brand = new GUIStyle(EditorStyles.miniLabel) { fontSize = 10, padding = new RectOffset(0, 0, 0, 0), normal = { textColor = MutedText } };
+            Title = new GUIStyle(EditorStyles.boldLabel) { alignment = TextAnchor.MiddleLeft, fontSize = 13, fontStyle = FontStyle.Bold, normal = { textColor = Rgb(235, 235, 235) } };
             Subtitle = new GUIStyle(EditorStyles.miniLabel) { fontSize = 10, wordWrap = true, normal = { textColor = MutedText } };
+            HeaderDetail = new GUIStyle(EditorStyles.miniLabel) { fontSize = 10, alignment = TextAnchor.MiddleLeft, clipping = TextClipping.Clip, normal = { textColor = MutedText } };
             Corner = new GUIStyle(EditorStyles.label) { fontSize = 12, alignment = TextAnchor.MiddleCenter, normal = { textColor = Gold } };
-            Section = new GUIStyle(EditorStyles.boldLabel) { fontSize = 10, fontStyle = FontStyle.Bold, normal = { textColor = GoldBright }, margin = new RectOffset(0, 0, 3, 0) };
+            Section = new GUIStyle(EditorStyles.label) { fontSize = 11, normal = { textColor = HeadText }, margin = new RectOffset(0, 0, 3, 0) };
             Caption = new GUIStyle(EditorStyles.miniLabel) { wordWrap = true, normal = { textColor = MutedText } };
-            Panel = new GUIStyle { normal = { background = panel }, border = bevel, padding = new RectOffset(12, 12, 9, 11), margin = new RectOffset(4, 4, 2, 2) };
+            Panel = new GUIStyle { normal = { background = panel }, border = bevel, padding = new RectOffset(9, 9, 3, 9), margin = new RectOffset(4, 4, 2, 2) };
             Tab = new GUIStyle(EditorStyles.miniButton)
             {
-                fontSize = 10,
-                fontStyle = FontStyle.Bold,
+                fontSize = 11,
+                fontStyle = FontStyle.Normal,
                 alignment = TextAnchor.MiddleCenter,
-                fixedHeight = 27,
+                fixedHeight = 24,
                 stretchWidth = true,
+                overflow = new RectOffset(0, 0, 0, 0),
                 border = bevel,
-                normal = { background = tab, textColor = new Color(0.86f, 0.86f, 0.86f, 1f) },
+                normal = { background = tab, textColor = Rgb(220, 220, 220) },
                 hover = { background = tabHover, textColor = Color.white },
-                active = { background = tabDown, textColor = GoldBright },
-                focused = { background = tab, textColor = new Color(0.86f, 0.86f, 0.86f, 1f) },
-                onNormal = { background = gold, textColor = Color.white },
-                onHover = { background = goldHover, textColor = Color.white },
+                active = { background = tabDown, textColor = Color.white },
+                focused = { background = tab, textColor = Rgb(220, 220, 220) },
+                onNormal = { background = check, textColor = Color.white },
+                onHover = { background = checkHover, textColor = Color.white },
                 margin = new RectOffset(1, 1, 1, 1),
                 padding = new RectOffset(3, 3, 2, 2)
             };
             ActiveTab = new GUIStyle(Tab)
             {
-                normal = { background = gold, textColor = Color.white },
-                hover = { background = goldHover, textColor = Color.white },
-                active = { background = goldDown, textColor = Color.white },
-                onNormal = { background = gold, textColor = Color.white }
+                normal = { background = check, textColor = Color.white },
+                hover = { background = checkHover, textColor = Color.white },
+                active = { background = tabDown, textColor = Color.white },
+                focused = { background = check, textColor = Color.white }
             };
-            Chip = new GUIStyle(EditorStyles.helpBox) { alignment = TextAnchor.MiddleCenter, fontSize = 9, fontStyle = FontStyle.Bold, border = bevel, normal = { background = inner, textColor = GoldBright }, padding = new RectOffset(6, 6, 4, 4) };
-            Button = new GUIStyle(Tab) { fixedHeight = 28, fontSize = 11, fontStyle = FontStyle.Normal, margin = new RectOffset(2, 2, 2, 2), padding = new RectOffset(8, 8, 2, 2) };
-            ActiveButton = new GUIStyle(ActiveTab) { fixedHeight = 28, fontSize = 11, fontStyle = FontStyle.Bold, margin = new RectOffset(2, 2, 2, 2), padding = new RectOffset(8, 8, 2, 2) };
-            Stat = new GUIStyle(EditorStyles.miniBoldLabel) { alignment = TextAnchor.MiddleCenter, border = bevel, clipping = TextClipping.Clip, normal = { background = inner, textColor = new Color(1f, 0.9f, 0.7f, 1f) }, padding = new RectOffset(8, 8, 3, 3), margin = new RectOffset(2, 2, 1, 1) };
-            TabBar = new GUIStyle { normal = { background = Grad(InnerPanelColor, InnerPanelColor, InnerPanelColor, new Color(0f, 0f, 0f, 0f)) }, border = bevel, padding = new RectOffset(6, 6, 4, 0), margin = new RectOffset(0, 0, 0, 0) };
+            Chip = new GUIStyle(EditorStyles.helpBox) { alignment = TextAnchor.MiddleCenter, fontSize = 10, border = bevel, normal = { background = inner, textColor = Text }, padding = new RectOffset(6, 6, 4, 4) };
+            Button = new GUIStyle(Tab) { margin = new RectOffset(3, 3, 3, 3), padding = new RectOffset(8, 8, 2, 2) };
+            ActiveButton = new GUIStyle(Button)   // the main action of a section
+            {
+                normal = { background = main, textColor = Color.white },
+                hover = { background = mainHover, textColor = Color.white },
+                active = { background = mainDown, textColor = Color.white },
+                focused = { background = main, textColor = Color.white },
+                onNormal = { background = main, textColor = Color.white },
+                onHover = { background = mainHover, textColor = Color.white }
+            };
+            Stat = new GUIStyle(EditorStyles.miniLabel) { alignment = TextAnchor.MiddleCenter, border = bevel, clipping = TextClipping.Clip, normal = { background = inner, textColor = Text }, padding = new RectOffset(8, 8, 3, 3), margin = new RectOffset(2, 2, 1, 1) };
+            TabBar = new GUIStyle { padding = new RectOffset(6, 6, 5, 0), margin = new RectOffset(0, 0, 0, 0) };
+            Texture2D tabOff = Grad(Rgb(47, 47, 47), Rgb(43, 43, 43), Rgb(70, 70, 70), none);
+            Texture2D tabOffHover = Grad(Rgb(60, 60, 60), Rgb(50, 50, 50), Rgb(86, 86, 86), none);
+            Texture2D tabOn = Grad(Rgb(74, 73, 72), Rgb(56, 56, 56), Rgb(110, 109, 106), none);
             FlatTab = new GUIStyle(EditorStyles.label)
             {
-                fontSize = 10, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter, clipping = TextClipping.Clip, border = bevel,
-                padding = new RectOffset(8, 8, 0, 2), margin = new RectOffset(1, 1, 0, 0),
-                normal = { textColor = new Color(0.66f, 0.67f, 0.68f, 1f) },
-                hover = { background = Grad(new Color(1f, 1f, 1f, 0.05f), new Color(1f, 1f, 1f, 0.03f), new Color(0f, 0f, 0f, 0f), new Color(0f, 0f, 0f, 0f)), textColor = Color.white }
+                fontSize = 11, alignment = TextAnchor.MiddleCenter, clipping = TextClipping.Clip, border = bevel,
+                padding = new RectOffset(8, 8, 0, 1), margin = new RectOffset(0, 1, 0, 0),
+                normal = { background = tabOff, textColor = Rgb(166, 166, 166) },
+                hover = { background = tabOffHover, textColor = Rgb(225, 225, 225) }
             };
             FlatTabOn = new GUIStyle(FlatTab)
             {
-                normal = { background = Grad(new Color(0.215f, 0.22f, 0.225f), new Color(0.195f, 0.2f, 0.205f), new Color(0f, 0f, 0f, 0f), new Color(1f, 1f, 1f, 0.06f)), textColor = GoldBright },
-                hover = { background = Grad(new Color(0.235f, 0.24f, 0.245f), new Color(0.205f, 0.21f, 0.215f), new Color(0f, 0f, 0f, 0f), new Color(1f, 1f, 1f, 0.08f)), textColor = GoldBright }
+                normal = { background = tabOn, textColor = Color.white },
+                hover = { background = tabOn, textColor = Color.white }
             };
-            Pill = new GUIStyle(EditorStyles.miniBoldLabel) { fontSize = 9, alignment = TextAnchor.MiddleLeft, padding = new RectOffset(18, 9, 0, 0), normal = { textColor = Text } };
+            Pill = new GUIStyle(EditorStyles.miniLabel) { fontSize = 10, alignment = TextAnchor.MiddleLeft, padding = new RectOffset(18, 9, 0, 0), normal = { textColor = Text } };
 
-            Primary = new GUIStyle(ActiveTab) { fontSize = 12, fixedHeight = 38, margin = new RectOffset(4, 4, 6, 6) };
-            Card = new GUIStyle { normal = { background = card }, border = bevel, padding = new RectOffset(12, 10, 8, 10), margin = new RectOffset(6, 6, 4, 6) };
-            CardTitle = new GUIStyle(EditorStyles.boldLabel) { fontSize = 11, fontStyle = FontStyle.Bold, normal = { textColor = GoldBright } };
-            Segment = new GUIStyle(Tab) { fixedHeight = 22, fontSize = 10, margin = new RectOffset(0, 0, 1, 1) };
-            ActiveSegment = new GUIStyle(ActiveTab) { fixedHeight = 22, fontSize = 10, margin = new RectOffset(0, 0, 1, 1) };
+            Primary = new GUIStyle(ActiveButton) { fontSize = 12, fixedHeight = 30, margin = new RectOffset(4, 4, 6, 6) };
+            Card = new GUIStyle { normal = { background = card }, border = bevel, padding = new RectOffset(9, 9, 3, 9), margin = new RectOffset(6, 6, 4, 6) };
+            CardTitle = new GUIStyle(EditorStyles.label) { fontSize = 11, normal = { textColor = HeadText } };
+            Segment = new GUIStyle(Tab) { fixedHeight = 21, fontSize = 11, margin = new RectOffset(0, 0, 1, 1) };
+            ActiveSegment = new GUIStyle(ActiveTab) { fixedHeight = 21, fontSize = 11, margin = new RectOffset(0, 0, 1, 1) };
             Log = new GUIStyle(EditorStyles.label) { wordWrap = true, richText = true, fontSize = 11, normal = { textColor = Text } };
             DropZone = new GUIStyle(EditorStyles.centeredGreyMiniLabel) { alignment = TextAnchor.MiddleCenter, border = bevel, normal = { background = drop, textColor = MutedText } };
 
-            // browser panes (SFM's asset browser: graded pane headers, viewport backdrop, bevelled cells)
-            Texture2D paneHead = Grad(new Color(0.235f, 0.24f, 0.245f), new Color(0.165f, 0.17f, 0.175f), Line, new Color(1f, 1f, 1f, 0.08f));
-            Texture2D viewport = Grad(new Color(0.33f, 0.335f, 0.34f), new Color(0.19f, 0.195f, 0.2f), Line, new Color(1f, 1f, 1f, 0.06f));
-            Texture2D cell = Grad(new Color(0.215f, 0.22f, 0.225f), new Color(0.17f, 0.175f, 0.18f), Line, new Color(1f, 1f, 1f, 0.07f));
-            Texture2D cellHover = Grad(new Color(0.27f, 0.265f, 0.25f), new Color(0.2f, 0.195f, 0.185f), new Color(0.40f, 0.26f, 0.09f), new Color(1f, 0.85f, 0.5f, 0.12f));
-            Texture2D cellOn = Grad(new Color(0.42f, 0.27f, 0.09f), new Color(0.27f, 0.17f, 0.05f), Gold, new Color(1f, 0.85f, 0.5f, 0.35f));
-            Texture2D thumb = Grad(new Color(1f, 0.72f, 0.3f), new Color(0.72f, 0.42f, 0.1f), new Color(0.25f, 0.13f, 0.02f), new Color(1f, 0.95f, 0.75f, 0.6f));
+            // browser panes (SFM's asset browser: dark headers, viewport backdrop, framed cells)
+            Texture2D paneHead = Grad(Rgb(33, 33, 34), Rgb(25, 25, 26), Frame, none);
+            Texture2D viewport = Grad(new Color(0.33f, 0.33f, 0.33f), new Color(0.19f, 0.19f, 0.19f), Line, new Color(1f, 1f, 1f, 0.06f));
+            Texture2D cell = Grad(Rgb(54, 54, 54), Rgb(48, 48, 48), Rgb(70, 70, 70), none);
+            Texture2D cellHover = Grad(Rgb(66, 66, 67), Rgb(58, 58, 58), Rgb(110, 109, 106), none);
+            Texture2D cellOn = Grad(Rgb(93, 102, 125), Rgb(70, 77, 96), Rgb(150, 160, 187), none);
+            Texture2D thumb = Grad(Rgb(150, 150, 150), Rgb(105, 105, 105), Rgb(40, 40, 40), none);
             Toolbar = new GUIStyle { normal = { background = header }, border = bevel, padding = new RectOffset(8, 8, 5, 5), margin = new RectOffset(0, 0, 0, 4) };
             ToolLabel = new GUIStyle(Section) { alignment = TextAnchor.MiddleLeft, margin = new RectOffset(2, 4, 0, 0), fixedHeight = 20 };
             PaneHead = new GUIStyle { normal = { background = paneHead }, border = bevel };
@@ -138,16 +159,15 @@ namespace MdlUnityImporter
             MiniActiveSegment = new GUIStyle(ActiveSegment) { fixedHeight = 16, fontSize = 9, padding = new RectOffset(6, 6, 1, 1), margin = new RectOffset(0, 0, 0, 0) };
             SliderThumb = new GUIStyle { normal = { background = thumb }, hover = { background = thumb }, active = { background = thumb }, border = bevel, fixedWidth = 10, fixedHeight = 12 };
             BadgeText = new GUIStyle(EditorStyles.miniBoldLabel) { fontSize = 8, alignment = TextAnchor.MiddleCenter, padding = new RectOffset(0, 0, 0, 0), normal = { textColor = new Color(0.1f, 0.08f, 0.05f, 1f) } };
-            EmptyTitle = new GUIStyle(EditorStyles.boldLabel) { fontSize = 13, alignment = TextAnchor.MiddleCenter, wordWrap = true, normal = { textColor = GoldBright } };
+            EmptyTitle = new GUIStyle(EditorStyles.boldLabel) { fontSize = 13, alignment = TextAnchor.MiddleCenter, wordWrap = true, normal = { textColor = Rgb(225, 225, 225) } };
             EmptyHint = new GUIStyle(EditorStyles.miniLabel) { alignment = TextAnchor.UpperCenter, wordWrap = true, normal = { textColor = MutedText } };
             RowName = new GUIStyle(EditorStyles.label) { fontSize = 11, alignment = TextAnchor.MiddleLeft, clipping = TextClipping.Clip, padding = new RectOffset(0, 0, 0, 0), normal = { textColor = Text } };
-            RowNameSelected = new GUIStyle(RowName) { fontStyle = FontStyle.Bold, normal = { textColor = Color.white } };
+            RowNameSelected = new GUIStyle(RowName) { normal = { textColor = GoldBright } };
             RowFolder = new GUIStyle(RowName) { fontSize = 10, normal = { textColor = new Color(0.55f, 0.56f, 0.57f, 1f) } };
-            RowMod = new GUIStyle(RowName) { fontSize = 10, fontStyle = FontStyle.Bold, normal = { textColor = new Color(0.85f, 0.62f, 0.3f, 1f) } };
+            RowMod = new GUIStyle(RowName) { fontSize = 10, normal = { textColor = Gold } };
 
-            // section title strip (SFM property-panel header: graded bar, amber edge, gold under-line)
-            Texture2D sectionHead = Grad(new Color(0.245f, 0.25f, 0.255f), new Color(0.195f, 0.2f, 0.205f), Line, new Color(1f, 1f, 1f, 0.07f));
-            SectionHead = new GUIStyle { normal = { background = sectionHead }, border = bevel };
+            // section title strip (SFM list header: dark graded bar)
+            SectionHead = new GUIStyle { normal = { background = Grad(Rgb(33, 33, 34), Rgb(25, 25, 26), Rgb(25, 25, 26), none) }, border = bevel };
             SectionTitle = new GUIStyle(Section) { fontSize = 11, alignment = TextAnchor.MiddleLeft, margin = new RectOffset(0, 0, 0, 0), padding = new RectOffset(0, 0, 0, 0), clipping = TextClipping.Clip };
         }
 
@@ -166,41 +186,26 @@ namespace MdlUnityImporter
             Ensure();
             using (new EditorGUILayout.VerticalScope(Header))
             {
-                EditorGUILayout.BeginHorizontal();
+                EditorGUILayout.BeginHorizontal(GUILayout.Height(24f));
                 DrawLogos();
-                EditorGUILayout.BeginVertical();
-                if (!string.IsNullOrEmpty(brand)) GUILayout.Label(brand, Brand);
-                EditorGUILayout.BeginHorizontal();
-                GUILayout.Label(title, Title, GUILayout.ExpandWidth(false));
-                if (!string.IsNullOrEmpty(subtitle))
+                GUILayout.Label(new GUIContent(title, Nice(brand)), Title, GUILayout.ExpandWidth(false), GUILayout.Height(24f));
+                if (!string.IsNullOrEmpty(subtitle) && EditorGUIUtility.currentViewWidth > 360f)
                 {
-                    GUILayout.Space(6f);
-                    using (new EditorGUILayout.VerticalScope())
-                    {
-                        GUILayout.Space(5f);
-                        GUILayout.Label(subtitle, Subtitle);
-                    }
+                    GUILayout.Space(4f);
+                    GUILayout.Label(Nice(subtitle), HeaderDetail, GUILayout.MinWidth(20f), GUILayout.Height(24f));
                 }
-                EditorGUILayout.EndHorizontal();
-                EditorGUILayout.EndVertical();
                 GUILayout.FlexibleSpace();
                 if (!string.IsNullOrEmpty(chip))
                 {
                     using (new EditorGUILayout.VerticalScope(GUILayout.ExpandWidth(false)))
                     {
-                        GUILayout.Space(6f);
-                        StatusPill(chip.Replace('\n', ' '), ChipColor(chip));
+                        GUILayout.Space(2f);
+                        StatusPill(Nice(chip.Replace('\n', ' ')), ChipColor(chip));
                     }
                 }
                 EditorGUILayout.EndHorizontal();
-                if (!string.IsNullOrEmpty(description))
-                {
-                    GUILayout.Space(2f);
-                    EditorGUILayout.LabelField(SfmNaming.T(description), Caption);
-                }
+                if (!string.IsNullOrEmpty(description)) EditorGUILayout.LabelField(SfmNaming.T(description), Caption);
             }
-            Rect rule = GUILayoutUtility.GetRect(1f, 1f, GUILayout.ExpandWidth(true));
-            if (Event.current.type == EventType.Repaint) EditorGUI.DrawRect(rule, new Color(Gold.r, Gold.g, Gold.b, 0.55f));
             InspectorWidths();
         }
 
@@ -229,26 +234,22 @@ namespace MdlUnityImporter
         {
             Texture2D sfm = SfmLogo, unity = UnityLogo;
             if (sfm == null && unity == null) return;
-            if (EditorGUIUtility.currentViewWidth < 420f)
+            if (EditorGUIUtility.currentViewWidth < 420f || sfm == null || unity == null)
             {
-                // narrow inspectors: just the SFM logo
-                if (sfm == null) return;
-                Rect small = GUILayoutUtility.GetRect(34f, 34f, GUILayout.Width(34f), GUILayout.Height(34f));
-                if (Event.current.type == EventType.Repaint) GUI.DrawTexture(small, sfm, ScaleMode.ScaleToFit);
-                GUILayout.Space(8f);
+                // narrow inspectors: just one logo
+                Rect small = GUILayoutUtility.GetRect(24f, 24f, GUILayout.Width(24f), GUILayout.Height(24f));
+                if (Event.current.type == EventType.Repaint) GUI.DrawTexture(small, sfm != null ? sfm : unity, ScaleMode.ScaleToFit);
+                GUILayout.Space(6f);
                 return;
             }
-            Rect r = GUILayoutUtility.GetRect(92f, 42f, GUILayout.Width(92f), GUILayout.Height(42f));
+            Rect r = GUILayoutUtility.GetRect(58f, 24f, GUILayout.Width(58f), GUILayout.Height(24f));
             if (Event.current.type == EventType.Repaint)
             {
-                if (sfm != null) GUI.DrawTexture(new Rect(r.x, r.y, 42f, 42f), sfm, ScaleMode.ScaleToFit);
-                Color old = GUI.color;
-                GUI.color = new Color(Gold.r, Gold.g, Gold.b, 0.8f);
-                GUI.Label(new Rect(r.x + 44f, r.y + 11f, 12f, 20f), ">", Title);
-                GUI.color = old;
-                if (unity != null) GUI.DrawTexture(new Rect(r.x + 58f, r.y + 4f, 34f, 34f), unity, ScaleMode.ScaleToFit);
+                GUI.DrawTexture(new Rect(r.x, r.y, 24f, 24f), sfm, ScaleMode.ScaleToFit);
+                GUI.Label(new Rect(r.x + 26f, r.y, 10f, 24f), "›", HeaderDetail);
+                GUI.DrawTexture(new Rect(r.x + 36f, r.y + 2f, 20f, 20f), unity, ScaleMode.ScaleToFit);
             }
-            GUILayout.Space(10f);
+            GUILayout.Space(6f);
         }
 
         /// <summary>Lamp colour for a header chip: red for "NO ..." / missing, green for connected / ready, amber otherwise.</summary>
@@ -276,7 +277,7 @@ namespace MdlUnityImporter
             Pill.Draw(r, content, false, false, false, false);
         }
 
-        /// <summary>SFM's amber divider: a gold line with a darker under-edge.</summary>
+        /// <summary>A divider: an accent line with a darker under-edge.</summary>
         public static void GoldRule(float height = 2f)
         {
             Rect r = EditorGUILayout.GetControlRect(false, height + 1f);
@@ -298,32 +299,79 @@ namespace MdlUnityImporter
             return selected;
         }
 
-        /// <summary>A flat tab bar with a gold underline on the open tab (wraps onto two rows when narrow). Returns the selected index.</summary>
+        /// <summary>SFM's tabs: small framed tabs from the left, the open one taller and brighter. Wraps when narrow. Returns the selected index.</summary>
         public static int TabStrip(int selected, string[] names, float height = 26f)
         {
             Ensure();
-            float needed = 0f;
-            foreach (string name in names) needed += Mathf.Max(64f, FlatTab.CalcSize(new GUIContent(name)).x + 14f);
-            int perRow = EditorGUIUtility.currentViewWidth - 36f < needed ? Mathf.CeilToInt(names.Length / 2f) : names.Length;
+            height = Mathf.Min(height, 24f);
+            float room = Mathf.Max(80f, EditorGUIUtility.currentViewWidth - 40f);
             EditorGUILayout.BeginVertical(TabBar);
-            for (int start = 0; start < names.Length; start += perRow)
+            for (int i = 0; i < names.Length;)
             {
-                EditorGUILayout.BeginHorizontal();
-                for (int i = start; i < Mathf.Min(names.Length, start + perRow); i++)
+                EditorGUILayout.BeginHorizontal(GUILayout.Height(height));
+                float used = 0f;
+                bool first = true;
+                for (; i < names.Length; i++)
                 {
                     bool on = i == selected;
-                    if (GUILayout.Button(names[i], on ? FlatTabOn : FlatTab, GUILayout.Height(height), GUILayout.MinWidth(40f))) { selected = i; GUI.FocusControl(null); }
-                    Rect r = GUILayoutUtility.GetLastRect();
-                    if (Event.current.type == EventType.Repaint)
-                    {
-                        if (on) EditorGUI.DrawRect(new Rect(r.x, r.yMax - 2f, r.width, 2f), Gold);
-                        else if (r.Contains(Event.current.mousePosition)) EditorGUI.DrawRect(new Rect(r.x + 6f, r.yMax - 1f, r.width - 12f, 1f), new Color(Gold.r, Gold.g, Gold.b, 0.45f));
-                    }
+                    GUIContent label = new GUIContent(Nice(names[i]));
+                    float width = Mathf.Max(52f, Mathf.Ceil(FlatTab.CalcSize(label).x) + 6f);
+                    if (!first && used + width > room) break;
+                    used += width + 1f;
+                    first = false;
+                    Rect r = GUILayoutUtility.GetRect(width, height, FlatTab, GUILayout.Width(width), GUILayout.Height(height));
+                    if (!on) r.yMin += 2f;
+                    if (GUI.Button(r, label, on ? FlatTabOn : FlatTab)) { selected = i; GUI.FocusControl(null); GUI.changed = true; }
                 }
+                GUILayout.FlexibleSpace();
                 EditorGUILayout.EndHorizontal();
             }
             EditorGUILayout.EndVertical();
+            Rect rule = GUILayoutUtility.GetRect(1f, 1f, GUILayout.ExpandWidth(true));
+            if (Event.current.type == EventType.Repaint) EditorGUI.DrawRect(rule, Frame);
             return selected;
+        }
+
+        // Titles are written in capitals in the code; SFM writes its own in normal case.
+        private static readonly HashSet<string> KeepCapitals = new HashSet<string>
+        {
+            "SFM", "FX", "MDL", "VMT", "VTF", "PCF", "DMX", "BSP", "FBX", "AO", "UV", "PC", "HUD", "MB", "2D", "3D", "LOD", "PBR", "RGB", "HDR",
+            "CP", "ID", "IK", "NPR", "DX", "PRO", "ON", "OFF", "OK", "SDK", "DUDV", "T"
+        };
+        private static readonly HashSet<string> KeepSmall = new HashSet<string> { "A", "AN", "AND", "THE", "OF", "TO", "IN", "FOR", "FROM", "WITH", "IS", "IT", "AT", "BY" };
+        private static readonly Dictionary<string, string> NiceNames = new Dictionary<string, string>();
+
+        /// <summary>"SURFACE MAPS" -> "Surface Maps" (acronyms stay). Text that already has small letters is returned as it is.</summary>
+        private static string Nice(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return text;
+            string done;
+            if (NiceNames.TryGetValue(text, out done)) return done;
+            done = text;
+            bool small = false;
+            foreach (char c in text) if (char.IsLower(c)) { small = true; break; }
+            if (!small)
+            {
+                System.Text.StringBuilder result = new System.Text.StringBuilder();
+                for (int i = 0; i < text.Length;)
+                {
+                    if (!char.IsLetterOrDigit(text[i])) { result.Append(text[i++]); continue; }
+                    int end = i;
+                    while (end < text.Length && (char.IsLetterOrDigit(text[end]) || text[end] == '\'')) end++;
+                    string word = text.Substring(i, end - i);
+                    if (i > 0 && text[i - 1] == '$') result.Append(word.ToLowerInvariant());
+                    else if (word == "VRCHAT") result.Append("VRChat");
+                    else if (word == "ON" && i > 0 && end < text.Length) result.Append("on");
+                    else if (KeepCapitals.Contains(word)) result.Append(word == "PRO" ? "Pro" : word == "ON" ? "On" : word == "OFF" ? "Off" : word);
+                    else if (i > 0 && KeepSmall.Contains(word)) result.Append(word.ToLowerInvariant());
+                    else result.Append(word[0]).Append(word.Substring(1).ToLowerInvariant());
+                    i = end;
+                }
+                done = result.ToString();
+            }
+            if (NiceNames.Count > 2000) NiceNames.Clear();   // some titles carry counts
+            NiceNames[text] = done;
+            return done;
         }
 
         /// <summary>A segmented choice (like SFM's toolbar toggles).</summary>
@@ -349,27 +397,23 @@ namespace MdlUnityImporter
         public static void BeginSection(string title, string caption, int state)
         {
             Ensure();
-            EditorGUILayout.BeginVertical(Panel);
+            Rect panel = EditorGUILayout.BeginVertical(Panel);
+            if (Event.current.type == EventType.Repaint) SectionHead.Draw(new Rect(panel.x + 1f, panel.y + 1f, panel.width - 2f, 21f), false, false, false, false);
             Rect head = EditorGUILayout.GetControlRect(false, 18f);
-            if (Event.current.type == EventType.Repaint)
-                EditorGUI.DrawRect(new Rect(head.x, head.y + 3f, 3f, 12f), Gold);
-            head.xMin += 9f;
             float lampWidth = 0f;
             if (state >= 0)
             {
                 string text = state > 0 ? "ON" : "OFF";
                 lampWidth = Mathf.Max(30f, BadgeText.CalcSize(new GUIContent(text)).x + 12f);
-                Badge(new Rect(head.xMax - lampWidth, head.y + 3f, lampWidth, 12f), text, state > 0 ? Good : new Color(0.38f, 0.385f, 0.39f, 1f));
+                Badge(new Rect(head.xMax - lampWidth, head.y + 3f, lampWidth, 12f), text, state > 0 ? Good : Rgb(120, 120, 120));
             }
-            GUI.Label(new Rect(head.x, head.y, head.width - lampWidth - 6f, head.height), SfmNaming.T(title), SectionTitle);
+            GUI.Label(new Rect(head.x, head.y - 1f, head.width - lampWidth - 6f, head.height), Nice(SfmNaming.T(title)), SectionTitle);
+            EditorGUILayout.Space(4);
             if (!string.IsNullOrEmpty(caption))
             {
-                EditorGUILayout.Space(1);
                 EditorGUILayout.LabelField(SfmNaming.T(caption), Caption);
+                EditorGUILayout.Space(4);
             }
-            Rect hair = EditorGUILayout.GetControlRect(false, 1f);
-            if (Event.current.type == EventType.Repaint) EditorGUI.DrawRect(new Rect(hair.x, hair.y + 3f, hair.width, 1f), new Color(1f, 1f, 1f, 0.06f));
-            EditorGUILayout.Space(6);
         }
 
         public static void EndSection()
@@ -378,14 +422,15 @@ namespace MdlUnityImporter
             EditorGUILayout.Space(6);
         }
 
-        /// <summary>A bevelled card with an amber edge and title (SFM property panel).</summary>
+        /// <summary>A framed card with a dark title strip (SFM property panel).</summary>
         public static void BeginCard(string title)
         {
             Ensure();
             Rect r = EditorGUILayout.BeginVertical(Card);
-            if (Event.current.type == EventType.Repaint) EditorGUI.DrawRect(new Rect(r.x, r.y + 1f, 3f, r.height - 2f), Gold);
-            GUILayout.Label(title, CardTitle);
-            GUILayout.Space(2f);
+            if (Event.current.type == EventType.Repaint) SectionHead.Draw(new Rect(r.x + 1f, r.y + 1f, r.width - 2f, 21f), false, false, false, false);
+            Rect head = EditorGUILayout.GetControlRect(false, 18f);
+            GUI.Label(new Rect(head.x, head.y - 1f, head.width, head.height), Nice(title), CardTitle);
+            GUILayout.Space(4f);
         }
 
         public static void EndCard() { EditorGUILayout.EndVertical(); }
@@ -416,13 +461,13 @@ namespace MdlUnityImporter
             Rect bar = EditorGUILayout.BeginHorizontal(GUILayout.Height(20f));
             if (Event.current.type == EventType.Repaint)
             {
-                EditorGUI.DrawRect(new Rect(bar.x - 4f, bar.y, bar.width + 8f, bar.height), InnerPanelColor);
-                EditorGUI.DrawRect(new Rect(bar.x - 4f, bar.y, bar.width + 8f, 1f), new Color(Gold.r, Gold.g, Gold.b, 0.4f));
+                EditorGUI.DrawRect(new Rect(bar.x - 4f, bar.y, bar.width + 8f, bar.height), HeaderColor);
+                EditorGUI.DrawRect(new Rect(bar.x - 4f, bar.y, bar.width + 8f, 1f), Frame);
             }
             GUILayout.Space(4f);
             GUILayout.Label(string.IsNullOrEmpty(left) ? "Ready" : left, Caption, GUILayout.Height(20f));
             GUILayout.FlexibleSpace();
-            GUILayout.Label(right, Brand, GUILayout.Height(20f));
+            GUILayout.Label(Nice(right), Brand, GUILayout.Height(20f));
             GUILayout.Space(2f);
             EditorGUILayout.EndHorizontal();
         }
@@ -431,30 +476,26 @@ namespace MdlUnityImporter
         {
             Ensure();
             EditorGUILayout.BeginHorizontal();
-            foreach (string value in values) GUILayout.Label(value, Stat, GUILayout.Height(22), GUILayout.MinWidth(40f));
+            foreach (string value in values) GUILayout.Label(Nice(value), Stat, GUILayout.Height(22), GUILayout.MinWidth(40f));
             EditorGUILayout.EndHorizontal();
         }
 
-        /// <summary>Background of a list row: selected (amber), hovered, or alternating stripe.</summary>
+        /// <summary>Background of a list row: selected (slate blue), hovered, or alternating stripe.</summary>
         public static void Row(Rect row, int index, bool selected)
         {
             if (Event.current.type != EventType.Repaint) return;
-            if (selected)
-            {
-                EditorGUI.DrawRect(row, ActiveTabColor);
-                EditorGUI.DrawRect(new Rect(row.x, row.y, 3f, row.height), GoldBright);
-            }
+            if (selected) EditorGUI.DrawRect(row, ActiveTabColor);
             else if (row.Contains(Event.current.mousePosition)) EditorGUI.DrawRect(row, RowHover);
             else if ((index & 1) == 1) EditorGUI.DrawRect(row, RowAlt);
         }
 
-        /// <summary>Header bar of a browser pane: graded strip, amber title, muted detail and a gold under-line.</summary>
+        /// <summary>Header bar of a browser pane: dark strip, title and muted detail.</summary>
         public static void PaneHeader(Rect r, string title, string detail = null)
         {
             Ensure();
             if (Event.current.type != EventType.Repaint) return;
             PaneHead.Draw(r, false, false, false, false);
-            EditorGUI.DrawRect(new Rect(r.x + 1, r.yMax - 2f, r.width - 2, 1f), new Color(Gold.r, Gold.g, Gold.b, 0.8f));
+            title = Nice(title);
             float w = PaneTitle.CalcSize(new GUIContent(title)).x;
             PaneTitle.Draw(new Rect(r.x, r.y, Mathf.Min(w, r.width), r.height - 1f), title, false, false, false, false);
             if (!string.IsNullOrEmpty(detail))
@@ -466,7 +507,7 @@ namespace MdlUnityImporter
         {
             if (Event.current.type != EventType.Repaint) return;
             EditorGUI.DrawRect(r, InnerPanelColor);
-            Outline(r, Line, 1f);
+            Outline(r, Frame, 1f);
         }
 
         /// <summary>SFM viewport backdrop (soft grey gradient with a bevelled frame).</summary>
@@ -508,13 +549,11 @@ namespace MdlUnityImporter
             float w = Mathf.Min(r.width - 24f, 340f);
             float hintH = string.IsNullOrEmpty(hint) ? 0f : EmptyHint.CalcHeight(new GUIContent(hint), w);
             float y = r.y + (r.height - 22f - hintH) * 0.5f;
-            Rect line = new Rect(r.x + (r.width - 40f) * 0.5f, y - 8f, 40f, 2f);
-            if (Event.current.type == EventType.Repaint) EditorGUI.DrawRect(line, new Color(Gold.r, Gold.g, Gold.b, 0.6f));
             GUI.Label(new Rect(r.x + (r.width - w) * 0.5f, y, w, 22f), title, EmptyTitle);
             if (hintH > 0f) GUI.Label(new Rect(r.x + (r.width - w) * 0.5f, y + 22f, w, hintH), hint, EmptyHint);
         }
 
-        /// <summary>Gold-thumb slider on a thin dark track.</summary>
+        /// <summary>Slider on a thin dark track.</summary>
         public static float Slider(Rect r, float value, float min, float max)
         {
             Ensure();
@@ -539,7 +578,7 @@ namespace MdlUnityImporter
             if (imported)
             {
                 float bw = BadgeText.CalcSize(new GUIContent("IMPORTED")).x + 8f;
-                Badge(new Rect(right - bw, row.y + (row.height - 12f) * 0.5f, bw, 12f), "IMPORTED", selected ? GoldBright : new Color(0.55f, 0.78f, 0.45f, 1f));
+                Badge(new Rect(right - bw, row.y + (row.height - 12f) * 0.5f, bw, 12f), "IMPORTED", new Color(0.55f, 0.78f, 0.45f, 1f));
                 right -= bw + 6f;
             }
             if (!string.IsNullOrEmpty(mod))

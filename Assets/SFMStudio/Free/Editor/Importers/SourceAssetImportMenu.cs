@@ -563,7 +563,8 @@ namespace MdlUnityImporter
                 bool untouched = importedMaterial != null && importedMaterial.shader != null &&
                     IsUneditedGeneratedMaterial(existing, importedMaterial);
                 if (importedMaterial != null && importedMaterial.shader != null &&
-                    (ShouldUpgradeMaterial(existing) || allowSourceResync || untouched))
+                    (ShouldUpgradeMaterial(existing) || allowSourceResync || untouched ||
+                     (SourceSfmImportOptions.ForceMaterialResync && SourceStandardMaterials.IsConverted(existing))))
                 {
                     Dictionary<string, Color> keptColors = new Dictionary<string, Color>();
                     Dictionary<string, float> keptFloats = new Dictionary<string, float>();
@@ -605,6 +606,7 @@ namespace MdlUnityImporter
             Material editable = new Material(imported) { name = Path.GetFileNameWithoutExtension(normalizedVmtPath) };
             StampGenerated(editable);
             AssetDatabase.CreateAsset(editable, materialAssetPath);
+            SourceStandardMaterials.OnMaterialCreated(materialAssetPath);
             return materialAssetPath;
         }
 
@@ -758,6 +760,7 @@ namespace MdlUnityImporter
                 name = Path.GetFileNameWithoutExtension(normalizedPath)
             };
             AssetDatabase.CreateAsset(editable, normalizedPath);
+            SourceStandardMaterials.OnMaterialCreated(normalizedPath);
             return normalizedPath;
         }
 
@@ -782,6 +785,7 @@ namespace MdlUnityImporter
         internal static bool ShouldUpgradeMaterial(Material material)
         {
             if (material == null || material.shader == null) return true;
+            if (SourceStandardMaterials.IsConverted(material)) return false; // made Standard on purpose
             string shaderName = material.shader.name;
             return string.Equals(shaderName, "Standard", StringComparison.OrdinalIgnoreCase) ||
                    string.Equals(shaderName, "Universal Render Pipeline/Lit", StringComparison.OrdinalIgnoreCase) ||
@@ -1453,6 +1457,15 @@ namespace MdlUnityImporter
         {
             get { return EditorPrefs.GetBool(SfmCubemapKey, true); }
             set { EditorPrefs.SetBool(SfmCubemapKey, value); }
+        }
+
+        private const string StandardMaterialsKey = "SfmStudio.StandardMaterials";
+
+        /// <summary>Newly imported models get Unity Standard materials instead of the Source shaders.</summary>
+        public static bool StandardMaterials
+        {
+            get { return EditorPrefs.GetBool(StandardMaterialsKey, false); }
+            set { EditorPrefs.SetBool(StandardMaterialsKey, value); }
         }
 
         /// <summary>Set only while the user explicitly asks to rebuild materials from their VMTs.</summary>

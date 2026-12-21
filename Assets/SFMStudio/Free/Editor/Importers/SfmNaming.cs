@@ -76,7 +76,7 @@ namespace MdlUnityImporter
         public static void DrawSettingsPanel()
         {
             SourceStudioStyle.BeginSection("INSPECTOR NAMING", "Choose which words this inspector uses. Only the labels change; your material, its values and the shader stay exactly the same.");
-            int mode = SourceStudioStyle.Segmented(UnityNames ? 1 : 0, new[] { "SFM / SOURCE NAMES", "UNITY NAMES" });
+            int mode = SourceStudioStyle.Segmented(UnityNames ? 1 : 0, new[] { "SFM / Source names", "Unity names" });
             UnityNames = mode == 1;
             EditorGUILayout.Space(3);
             GUILayout.Label(UnityNames
@@ -111,10 +111,10 @@ namespace MdlUnityImporter
             SourceStudioStyle.Ensure();
             EditorGUILayout.Space(2);
             EditorGUILayout.BeginHorizontal();
-            GUILayout.Label(new GUIContent("LABELS", "Show SFM / Source terms or the Unity terms for the same settings. Also in the ADVANCED tab."), SourceStudioStyle.Brand, GUILayout.Width(46f));
+            GUILayout.Label(new GUIContent("Labels", "Show SFM / Source terms or the Unity terms for the same settings. Also in the ADVANCED tab."), SourceStudioStyle.Brand, GUILayout.Width(46f));
             if (GUILayout.Button(new GUIContent("SFM", "Source Filmmaker / VMT names"), UnityNames ? SourceStudioStyle.MiniSegment : SourceStudioStyle.MiniActiveSegment, GUILayout.Width(54f)))
                 UnityNames = false;
-            if (GUILayout.Button(new GUIContent("UNITY", "Names Unity users know (Specular, Emission, Albedo...)"), UnityNames ? SourceStudioStyle.MiniActiveSegment : SourceStudioStyle.MiniSegment, GUILayout.Width(54f)))
+            if (GUILayout.Button(new GUIContent("Unity", "Names Unity users know (Specular, Emission, Albedo...)"), UnityNames ? SourceStudioStyle.MiniActiveSegment : SourceStudioStyle.MiniSegment, GUILayout.Width(54f)))
                 UnityNames = true;
             GUILayout.FlexibleSpace();
             EditorGUILayout.EndHorizontal();

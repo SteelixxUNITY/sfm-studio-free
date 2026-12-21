@@ -234,7 +234,7 @@ namespace SfmStudio
                 SfmInstall.IsValid(gameDir) ? "SFM CONNECTED" : "NO SFM FOUND",
                 SfmInstall.IsValid(gameDir) ? gameDir : "Source Filmmaker was not found. Set its 'game' folder on the SETTINGS tab.");
             int tab = SourceStudioStyle.DrawTabs("SfmStudioWindow", TabNames);
-            activeTab = tab;
+            if (activeTab != tab) { activeTab = tab; RefreshSelectionState(); }
 
             // Free: MODELS, MATERIALS, SETTINGS, plus the pages that say IsFree (EYES, VRCHAT). The rest are Pro pages.
             SfmStudioPage proPage = IsFreeTab(tab) ? null : FindPage(TabNames[tab]);
@@ -364,7 +364,7 @@ namespace SfmStudio
             // every style is checked: Unity keeps some of these alive across a script reload and not others
             if (rowStyle != null && rowSelectedStyle != null && pathStyle != null && cellNameStyle != null && cellSelectedStyle != null) return;
             rowStyle = new GUIStyle(EditorStyles.label) { fontSize = 11, alignment = TextAnchor.MiddleLeft, padding = new RectOffset(6, 4, 0, 0), richText = false };
-            rowSelectedStyle = new GUIStyle(rowStyle) { fontStyle = FontStyle.Bold, normal = { textColor = Color.white } };
+            rowSelectedStyle = new GUIStyle(rowStyle) { normal = { textColor = Color.white } };
             pathStyle = new GUIStyle(EditorStyles.miniLabel) { wordWrap = true, normal = { textColor = SourceStudioStyle.MutedText } };
             cellNameStyle = new GUIStyle(EditorStyles.miniLabel) { wordWrap = true, alignment = TextAnchor.UpperCenter, clipping = TextClipping.Clip, normal = { textColor = new Color(0.86f, 0.86f, 0.86f, 1f) } };
             cellSelectedStyle = new GUIStyle(cellNameStyle) { fontStyle = FontStyle.Bold, normal = { textColor = Color.white } };
@@ -386,7 +386,7 @@ namespace SfmStudio
 
             // ---- top bar
             EditorGUILayout.BeginHorizontal(SourceStudioStyle.Toolbar);
-            GUILayout.Label("MOD", SourceStudioStyle.ToolLabel, GUILayout.Width(30));
+            GUILayout.Label("Mod", SourceStudioStyle.ToolLabel, GUILayout.Width(30));
             List<string> options = new List<string>(mods);
             options.Add("(all mods)");
             int current = Mathf.Max(0, options.IndexOf(modFilter));
@@ -399,18 +399,18 @@ namespace SfmStudio
                 viewDirty = treeDirty = true;
             }
             GUILayout.Space(4);
-            if (GUILayout.Button(new GUIContent("RESCAN", "Index this mod's models again"), SourceStudioStyle.Segment, GUILayout.Width(64)))
+            if (GUILayout.Button(new GUIContent("Rescan", "Index this mod's models again"), SourceStudioStyle.Segment, GUILayout.Width(64)))
             {
                 existingCache.Clear();
                 EnsureIndices(true);
                 viewDirty = treeDirty = true;
             }
             GUILayout.Space(8);
-            bool subfolders = GUILayout.Toggle(includeSubfolders, new GUIContent(includeSubfolders ? "SUBFOLDERS  ON" : "SUBFOLDERS  OFF", "Also list models in folders below the selected one"),
+            bool subfolders = GUILayout.Toggle(includeSubfolders, new GUIContent(includeSubfolders ? "Subfolders: On" : "Subfolders: Off", "Also list models in folders below the selected one"),
                 includeSubfolders ? SourceStudioStyle.ActiveSegment : SourceStudioStyle.Segment, GUILayout.Width(112));
             if (subfolders != includeSubfolders) { includeSubfolders = subfolders; viewDirty = true; }
             GUILayout.Space(10);
-            GUILayout.Label("SEARCH", SourceStudioStyle.ToolLabel, GUILayout.Width(48));
+            GUILayout.Label("Search", SourceStudioStyle.ToolLabel, GUILayout.Width(48));
             Rect searchRect = GUILayoutUtility.GetRect(100, 2000, 20, 20);
             searchRect.y += 2f;
             string search = searchField.OnGUI(searchRect, searchText);
@@ -526,8 +526,8 @@ namespace SfmStudio
             // view switch: pictures (default) or the plain file list
             Rect gridButton = new Rect(header.xMax - 64, header.y + 3, 60, 16);
             Rect listButton = new Rect(gridButton.x - 40, header.y + 3, 40, 16);
-            if (GUI.Button(listButton, "LIST", gridView ? SourceStudioStyle.MiniSegment : SourceStudioStyle.MiniActiveSegment)) gridView = false;
-            if (GUI.Button(gridButton, "PICTURES", gridView ? SourceStudioStyle.MiniActiveSegment : SourceStudioStyle.MiniSegment)) gridView = true;
+            if (GUI.Button(listButton, "List", gridView ? SourceStudioStyle.MiniSegment : SourceStudioStyle.MiniActiveSegment)) gridView = false;
+            if (GUI.Button(gridButton, "Pictures", gridView ? SourceStudioStyle.MiniActiveSegment : SourceStudioStyle.MiniSegment)) gridView = true;
 
             Rect body = new Rect(rect.x + 1, rect.y + headerHeight, rect.width - 2, rect.height - headerHeight - 1);
             if (gridView)
@@ -703,7 +703,6 @@ namespace SfmStudio
             if (Event.current.type == EventType.Repaint)
             {
                 SourceStudioStyle.Card.Draw(info, false, false, false, false);
-                EditorGUI.DrawRect(new Rect(info.x, info.y + 1f, 3f, info.height - 2f), SourceStudioStyle.Gold);
             }
             // the area rect only exists after layout (it is 1x1 in the Layout pass), so lay out with the last real one
             if (Event.current.type != EventType.Layout) infoRect = info;
@@ -738,7 +737,7 @@ namespace SfmStudio
             }
             else
             {
-                GUILayout.Label("MODEL INFO", SourceStudioStyle.CardTitle);
+                GUILayout.Label("Model Info", SourceStudioStyle.CardTitle);
                 GUILayout.Label("Pick a model from the list. Its file, size and import buttons appear here.", SourceStudioStyle.Caption);
             }
             GUILayout.EndArea();
@@ -815,9 +814,9 @@ namespace SfmStudio
         /// <summary>Buttons in an even grid that wraps to the column width, so labels never get squashed.</summary>
         internal void Actions(params Act[] acts)
         {
-            float inner = columnWidth - 36f;
-            int perRow = Mathf.Clamp(Mathf.FloorToInt((inner + 4f) / 180f), 1, Mathf.Max(1, acts.Length));
-            float cell = Mathf.Floor((inner - perRow * 4f) / perRow);
+            float inner = columnWidth - 29f;
+            int perRow = Mathf.Clamp(Mathf.FloorToInt((inner + 3f) / 180f), 1, Mathf.Max(1, acts.Length));
+            float cell = Mathf.Floor((inner - (perRow - 1) * 3f) / perRow);
             for (int start = 0; start < acts.Length; start += perRow)
             {
                 EditorGUILayout.BeginHorizontal();
@@ -858,6 +857,7 @@ namespace SfmStudio
 
         // selection checks that touch the disk are cached per selection, not run every repaint
         private bool canRebuildMaterials;
+        private int standardConvertible, standardConverted;
 
         private void OnSelectionChange()
         {
@@ -869,6 +869,13 @@ namespace SfmStudio
         {
             try { canRebuildMaterials = SourceMaterialRebuildMenu.RebuildValidate(); }
             catch (Exception) { canRebuildMaterials = false; }
+            standardConvertible = standardConverted = 0;
+            if (activeTab != 2) return; // a selected folder can hold many materials; only the MATERIALS tab needs them
+            foreach (Material material in SourceStandardMaterials.CollectSelected())
+            {
+                if (SourceStandardMaterials.CanConvert(material)) standardConvertible++;
+                else if (SourceStandardMaterials.IsConverted(material)) standardConverted++;
+            }
         }
 
         // ------------------------------------------------------------------ MATERIALS
@@ -889,6 +896,16 @@ namespace SfmStudio
                     A("Unlit: Hide From Fog / AO", "Unlit material is ignored by SFM Fog and AO", () => SetOnSelected("Source/UnlitGeneric", "_SFMDepthWrite", 0f), false, unlit > 0));
                 if (generic + unlit == 0) Hint("Select one or more Source materials in the Project window to use these.");
                 else Hint("Newly imported models already get Accurate Shading. Older materials keep their look until you switch them here.");
+                SourceStudioStyle.EndSection();
+
+                SourceStudioStyle.BeginSection("UNITY STANDARD", "Swap Source materials for Unity's own Standard shader, and back");
+                SourceStudioStyle.DrawStats(standardConvertible + " can be Standard", standardConverted + " made Standard");
+                EditorGUILayout.Space(4);
+                Actions(
+                    A("Make Standard", "Selected materials, folders or models: textures, normals, shine, glow and transparency carry over", () => statusMessage = SourceStandardMaterials.ConvertSelected(), true, standardConvertible > 0),
+                    A("Back To Source", "Puts materials made Standard here back to how they were", () => statusMessage = SourceStandardMaterials.RestoreSelected(), false, standardConverted > 0));
+                SourceSfmImportOptions.StandardMaterials = EditorGUILayout.ToggleLeft("New models come in with Standard materials", SourceSfmImportOptions.StandardMaterials);
+                Hint("Select a model, a folder or materials. Eyes, glass, water and additive glows stay Source: Standard can't draw them.");
                 SourceStudioStyle.EndSection();
             }, () =>
             {
@@ -970,13 +987,14 @@ namespace SfmStudio
             }
             EditorGUILayout.EndHorizontal();
             EditorGUILayout.Space(4);
-            GUILayout.Label("AFTER IMPORT", SourceStudioStyle.Section);
+            GUILayout.Label("After import", SourceStudioStyle.Section);
             EditorPrefs.SetBool(AddToSceneKey, EditorGUILayout.ToggleLeft("Add the model to the open scene", EditorPrefs.GetBool(AddToSceneKey, true)));
             EditorPrefs.SetBool(IdlePoseKey, EditorGUILayout.ToggleLeft("Import models in their idle pose (off: rest / A-T pose)", EditorPrefs.GetBool(IdlePoseKey, false)));
             if (SfmModelImport.AfterAddToScene != null) EditorPrefs.SetBool(AutoEyesKey, EditorGUILayout.ToggleLeft("Set up SFM eyes when the model has eyeballs", EditorPrefs.GetBool(AutoEyesKey, true)));
             EditorGUILayout.Space(4);
-            GUILayout.Label("NEW MATERIALS", SourceStudioStyle.Section);
+            GUILayout.Label("New materials", SourceStudioStyle.Section);
             SourceSfmImportOptions.AccurateShading = EditorGUILayout.ToggleLeft("SFM Accurate Shading (masked phong, exponent maps, rim masks)", SourceSfmImportOptions.AccurateShading);
+            SourceSfmImportOptions.StandardMaterials = EditorGUILayout.ToggleLeft("Use Unity's Standard shader for new models (instead of the Source look)", SourceSfmImportOptions.StandardMaterials);
             SourceSfmImportOptions.UnlitFogDepth = EditorGUILayout.ToggleLeft("Solid unlit materials are visible to SFM Fog and SFM AO", SourceSfmImportOptions.UnlitFogDepth);
             SourceSfmImportOptions.SfmCubemapForEnvCubemap = EditorGUILayout.ToggleLeft("\"$envmap env_cubemap\" reflects SFM's own cubemap (off = Unity reflection probe)", SourceSfmImportOptions.SfmCubemapForEnvCubemap);
             EditorGUILayout.Space(4);
@@ -1004,7 +1022,7 @@ namespace SfmStudio
             SfmStudioUpdate.SfmStudioUpdater.AutoUpdate = EditorGUILayout.ToggleLeft("Install updates automatically", SfmStudioUpdate.SfmStudioUpdater.AutoUpdate);
             SfmStudioUpdate.SfmStudioUpdater.PopupWhenCurrent = EditorGUILayout.ToggleLeft("Show the pop-up when SFM Studio is already up to date", SfmStudioUpdate.SfmStudioUpdater.PopupWhenCurrent);
             EditorGUILayout.Space(4);
-            GUILayout.Label("PRO", SourceStudioStyle.Section);
+            GUILayout.Label("Pro", SourceStudioStyle.Section);
             string pro = SfmStudioUpdate.SfmStudioUpdater.InstalledProVersion;
             GUILayout.Label(!SfmStudioLicensing.SfmLicense.IsPro ? "Free version. A Pro key unlocks every tool." :
                             pro == null ? "Key active - Pro not installed yet." : pro == "dev" ? "Pro: source project (git)" : "Pro: v" + pro, SourceStudioStyle.Caption);
