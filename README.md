@@ -34,6 +34,7 @@ SFM Studio updates itself from this repo's releases.
 | Quest / Android builds, PCF effects on avatars | | ✅ |
 | PCF particles: moving pictures of every file, easy particle editor | | ✅ |
 | Face flex editing, animation (ANI) | | ✅ |
+| SFM's procedural preset sliders for Unity's Animation window (Jitter, Smooth, Stagger, falloffs...) | | ✅ |
 | Rig editor: move / add / delete bones, paint weights | | ✅ |
 | Mesh editor: delete, move or separate parts of any model (MDL, FBX...) | | ✅ |
 | DMX sessions and BSP maps | | ✅ |
