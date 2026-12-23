@@ -11,6 +11,26 @@ Shader "Source/Baked Timeline Sprites"
         _AlphaMul ("Opacity", Range(0, 4)) = 1
         _SpeedMul ("Playback speed", Range(0, 4)) = 1
 
+        [Header(Extra settings . these defaults change nothing)]
+        _SpreadMul ("Spread", Range(0, 5)) = 1
+        _SizeStart ("Size at birth", Range(0, 5)) = 1
+        _SizeEnd ("Size at death", Range(0, 5)) = 1
+        _FadeInTime ("Fade in (part of life)", Range(0, 1)) = 0
+        _FadeOutTime ("Fade out (part of life)", Range(0, 1)) = 0
+        _Density ("Amount of particles", Range(0, 1)) = 1
+        _Spin ("Extra spin (degrees per second)", Range(-720, 720)) = 0
+        _Wind ("Push (world metres per second)", Vector) = (0,0,0,0)
+        _Gravity ("Gravity (metres per second squared)", Range(-10, 10)) = 0
+        _NoiseAmount ("Wobble (metres)", Range(0, 2)) = 0
+        _NoiseSpeed ("Wobble speed", Range(0, 20)) = 3
+        _FlickerAmount ("Flicker", Range(0, 1)) = 0
+        _FlickerSpeed ("Flicker speed", Range(0, 60)) = 12
+        _HueShift ("Hue shift (degrees)", Range(-180, 180)) = 0
+        _Saturation ("Saturation", Range(0, 3)) = 1
+        _Brightness ("Brightness", Range(0, 4)) = 1
+        _Recolor ("Recolour to", Color) = (1,1,1,1)
+        _RecolorAmount ("Recolour amount", Range(0, 1)) = 0
+
         [Header(Baked simulation . written by the converter)]
         [NoScaleOffset] _HeadTex ("Particle headers", 2D) = "black" {}
         [NoScaleOffset] _BakeTex ("Particle samples", 2D) = "black" {}
@@ -28,6 +48,7 @@ Shader "Source/Baked Timeline Sprites"
         _Tick ("World carrier interval (seconds)", Float) = 0.0416667
         _Ticks ("World carriers per window", Float) = 0
         _LifeBase ("World carrier base lifetime", Float) = 0
+        _BeamLength ("World beam length (metres)", Float) = 1
         [Toggle] _NoWrapJoin ("Rope . do not join across the loop seam", Float) = 0
         _UpLen ("Frame size", Float) = 1
         _SimRate ("Step rate (0 = smooth, SFM = 24)", Float) = 0

@@ -22,6 +22,11 @@
 //             effect time, so enabling the object replays the effect from the start (one-shot explosions).
 //   _Clock 1: Unity time (looping systems, skinned beams between control points).
 // _Loop > 0 replays a recorded window of that many seconds forever (seamless continuous emitters).
+//
+// WORLD SPACE (_World 1): a ParticleSystem in World simulation drops one mesh particle ("carrier") per emission tick.
+// Each carrier keeps the place and direction the effect had at that moment and draws only the particles Source made
+// in that tick, so older particles stay behind when the effect moves. Beams (_Stretch 1) run _BeamLength metres
+// along the carrier's forward: a carrier can not see the end control point, only where the start was and its aim.
 
 #ifndef SOURCE_BAKED_TIMELINE
 #define SOURCE_BAKED_TIMELINE
@@ -38,7 +43,14 @@ float _SizeMul, _AlphaMul, _SpeedMul;
 // world space (one carrier per emission tick, see BuildWorldCarrier): _TickTex texel k = (first particle, count)
 sampler2D _TickTex;
 float4 _TickTex_TexelSize;
-float _World, _Tick, _Ticks, _LifeBase, _NoWrapJoin;
+float _World, _Tick, _Ticks, _LifeBase, _NoWrapJoin, _BeamLength;
+
+// ---- extra settings on top of the recording (defaults change nothing)
+float _SpreadMul, _SizeStart, _SizeEnd, _FadeInTime, _FadeOutTime, _Density, _Spin;
+float4 _Wind;
+float _Gravity, _NoiseAmount, _NoiseSpeed, _FlickerAmount, _FlickerSpeed;
+float _HueShift, _Saturation, _Brightness, _RecolorAmount;
+fixed4 _Recolor;
 
 // ---- SpriteCard material values (copied from the imported Source material)
 sampler2D _MainTex;
@@ -128,6 +140,10 @@ void SetupFrame(v2g input[3])
         // the carrier drifted with its inherited velocity: move the frame back to where it was born
         gVel = input[0].velocity;
         gOrigin -= gVel * carrierAge;
+        // Unity's "align to direction" makes a mesh particle face backwards: turn the frame around its up axis
+        gZ = -gZ;
+        gX = -gX;
+        gBeam = _Stretch > 0.5 ? gZ * (max(_BeamLength, 1e-4) * gScale) : -gBeam;
         // the lifetime curve is read at the frame the burst landed in; the burst itself (position, age) belongs
         // to its exact tick time, so use that
         gEmit = min(k, max(_Ticks - 1.0, 0.0)) * _Tick;
@@ -185,6 +201,42 @@ struct Particle
     float ropeV;
 };
 
+float Hash1(float n) { return frac(sin(n * 12.9898) * 43758.5453); }
+
+// The extra settings (spread is applied to the recorded position before this). Neutral values change nothing.
+void ApplyExtras(inout Particle o, uint p, float birth)
+{
+    float life01 = saturate(o.age / max(o.life, 1e-4));
+    o.radius *= lerp(_SizeStart, _SizeEnd, life01);
+    if (_FadeInTime > 0.0) o.color.a *= saturate(life01 / _FadeInTime);
+    if (_FadeOutTime > 0.0) o.color.a *= saturate((1.0 - life01) / _FadeOutTime);
+    o.pos += (_Wind.xyz * o.age - float3(0, 0.5 * _Gravity * o.age * o.age, 0)) * gScale;
+
+    #ifdef SOURCE_BAKED_ROPE
+    // neighbours along a rope must move and flicker together: whole waves per loop, so the seam stays closed
+    float phase = _Loop > 0.0 ? birth / _Loop * 6.2831853 * max(1.0, round(_Loop * 4.0)) : birth * 25.0;
+    float id = 0.0;
+    #else
+    float id = (float)(p % 4096u) + 1.0;
+    float phase = Hash1(id) * 6.2831853;
+    if (_Density < 1.0 && Hash1(id + 0.37) >= _Density) o.alive = 0.0;
+    o.rotation += radians(_Spin) * o.age;
+    #endif
+
+    if (_NoiseAmount > 0.0)
+    {
+        float t = _Time.y * _NoiseSpeed;
+        float3 wobble = float3(sin(t + phase), sin(t * 1.31 + phase * 2.0 + 1.7), sin(t * 0.87 + phase * 3.0 + 4.1));
+        o.pos += wobble * (_NoiseAmount * gScale * saturate(o.age * 6.0));   // starts at the emitter, then wanders
+    }
+    if (_FlickerAmount > 0.0)
+    {
+        float f = _Time.y * _FlickerSpeed;
+        float n = lerp(Hash1(floor(f) % 1024.0 + id * 7.13), Hash1((floor(f) + 1.0) % 1024.0 + id * 7.13), smoothstep(0.0, 1.0, frac(f)));
+        o.color.a *= 1.0 - saturate(_FlickerAmount) * n;
+    }
+}
+
 // Age of particle p at the current time (looping: the most recent copy of it).
 float AgeOf(float birth)
 {
@@ -238,6 +290,7 @@ Particle EvaluateShift(uint p, float birthShift)
     uint c1 = (uint)round(h0.z) + (uint)s1 * texels;
 
     float4 a = lerp(Data(c0), Data(c1), f);
+    if (_Stretch > 0.5) a.xy *= _SpreadMul; else a.xyz *= _SpreadMul;   // beams: sideways only
     o.pos = FramePoint(a.xyz);
     // world: where the effect was when Source created this particle (between two carriers)
     if (_World > 0.5) o.pos += gVel * ((h0.x + birthShift) - gEmit);
@@ -257,6 +310,7 @@ Particle EvaluateShift(uint p, float birthShift)
         o.cycle2 = abs(d1.x - d0.x) < 0.5 ? lerp(d0.x, d1.x, f) : (f < 0.5 ? d0.x : d1.x);
         o.sequence2 = d0.y;
     }
+    ApplyExtras(o, p, h0.x);
     }
     return o;
 }
@@ -360,6 +414,27 @@ half3 SrcLinear(half3 c)
     #endif
 }
 
+// Hue, saturation, brightness and recolour, on the colour as you see it (gamma, after Source's clamp)
+half3 AdjustColor(half3 c)
+{
+    if (_RecolorAmount > 0.0)
+    {
+        // keep how bright each pixel is and its white-hot core, swap the colour
+        half top = max(c.r, max(c.g, c.b));
+        half white = min(c.r, min(c.g, c.b)) / max(top, 1e-4);
+        c = lerp(c, top * lerp(SrcGamma(_Recolor.rgb), half3(1, 1, 1), white), saturate(_RecolorAmount));
+    }
+    if (abs(_HueShift) > 0.01)
+    {
+        float sn, cs;
+        sincos(radians(_HueShift), sn, cs);
+        half3 k = half3(0.57735, 0.57735, 0.57735);
+        c = max(c * cs + cross(k, c) * sn + k * dot(k, c) * (1.0 - cs), 0.0);
+    }
+    c = max(lerp(Luminance601(c).xxx, c, _Saturation), 0.0) * _Brightness;
+    return _AllowHDR < 0.5 ? saturate(c) : c;
+}
+
 half4 SpriteCardColor(float4 uv, float blend, float4 uv2, float blend2, half4 vertexColor, float4 screenPos)
 {
     float4 base = SampleFrames(uv, blend, _MaxLumFrameBlend1);
@@ -410,6 +485,7 @@ half4 SpriteCardColor(float4 uv, float blend, float4 uv2, float blend2, half4 ve
         return half4(modulate, 1.0);
     }
     if (_AllowHDR < 0.5) color = saturate(color);   // Source renders particles in LDR
+    color.rgb = AdjustColor(color.rgb);
     color.rgb = SrcLinear(color.rgb);
     return color;
 }
