@@ -78,7 +78,7 @@ Shader "Source/SourceGeneric"
         [HideInInspector] _RimMask ("Rim Mask From Exponent Alpha", Float) = 0
         [HideInInspector] _BaseAlphaEnvMapMask ("Envmap Mask From Base Alpha", Float) = 0
         [HideInInspector] _SFMFogReceive ("Receive SFM Fog When Transparent", Float) = 1
-        [HideInInspector] _SFMStencil ("SFM Fog / AO Exclusion (0 = none, 32 = no fog, 96 = no fog or AO)", Float) = 0
+        [HideInInspector] _SFMStencil ("SFM Fog / AO Exclusion (0 = none, 32 = no fog, 96 = no fog or AO, +128 = SFM darkens it with AO)", Float) = 0
         [HideInInspector] _SFMGlowIgnoresFX ("Glow Ignores SFM Fog / AO", Float) = 1
         _Cutoff ("Alpha Test Reference", Range(0,1)) = 0.5
         [Enum(Opaque,0,AlphaTest,1,Translucent,2,Additive,3)] _Mode ("Blend Mode", Float) = 0
@@ -128,6 +128,15 @@ Shader "Source/SourceGeneric"
         [HideInInspector] _EmissiveBlendBaseTexRotation ("Emissive Blend Mask Rotation", Float) = 0
         [HideInInspector] _EmissiveBlendFlowTexRotation ("Emissive Blend Flow Rotation", Float) = 0
         [HideInInspector] _PhongExponentTextureRotation ("Phong Exponent Rotation", Float) = 0
+        [HideInInspector] [NoScaleOffset] _ProxyTex ("VMT Animation Table", 2D) = "black" {}
+        [HideInInspector] _ProxyOn ("Play VMT Animation", Float) = 0
+        [HideInInspector] _ProxyPeriod ("VMT Animation Length (s)", Float) = 1
+        [HideInInspector] _ProxySpeed ("VMT Animation Speed", Float) = 1
+        [HideInInspector] _ProxyUseA ("VMT Animation: Transforms", Vector) = (0,0,0,0)
+        [HideInInspector] _ProxyUseB ("VMT Animation: Colors", Vector) = (0,0,0,0)
+        [HideInInspector] _ProxyUseC ("VMT Animation: Glow, Frames, Refraction", Vector) = (0,0,0,0)
+        [HideInInspector] _MasksFollowBase ("Glow And Exponent Masks Use The Base Texture's UV", Float) = 0
+        [HideInInspector] _SelfIllumFresnel ("$selfillumfresnel (scale, bias, exponent, max; 0 = off)", Vector) = (0,0,0,0)
     }
 
     SubShader
@@ -137,11 +146,12 @@ Shader "Source/SourceGeneric"
         Cull [_Cull]
         Blend [_SrcBlend] [_DstBlend]
         ZWrite [_ZWrite]
-        // Lets a material opt out of the SFM Fog (bit 32) or the SFM Fog and AO (bits 32 + 64) quads.
+        // Lets a material opt out of the SFM Fog (bit 32) or the SFM Fog and AO (bits 32 + 64) quads. Bit 128 marks
+        // materials that get ambient occlusion in SFM itself (shiny models), for the AO setting "Only where SFM has it".
         Stencil
         {
             Ref [_SFMStencil]
-            WriteMask 96
+            WriteMask 224
             Comp Always
             Pass Replace
         }
@@ -157,6 +167,11 @@ Shader "Source/SourceGeneric"
         #include "UnityStandardUtils.cginc"
         #include "UnityPBSLighting.cginc"
         #include "SFMFog.cginc"
+        #include "SfmLights.cginc"
+        #include "SourceProxies.cginc"
+
+        // 1 while the current forward-add pass draws an imported SFM session light (set in LightingSourcePhong).
+        static half SourceSfmLightActive = 0.0;
 
         // Source materials can bind many optional textures at once. Give the
         // common base texture the only custom sampler and share its state for
@@ -307,6 +322,28 @@ Shader "Source/SourceGeneric"
         half _SFMFogReceive;
         half _SFMStencil;
         half _SFMGlowIgnoresFX;
+        half _MasksFollowBase;
+        half4 _SelfIllumFresnel;
+
+        // The settings VMT animation can change, as they are right now (SourceProxyBegin; the lighting reads them too).
+        static half4 NowColor, NowIllum;
+        static half3 NowColor2, NowEnvTint, NowEmissive;
+        static half NowDetailBlend, NowPhongBoost;
+        static float4 NowFrames;
+        void SourceProxyBegin()
+        {
+            NowColor = _Color; NowColor2 = _Color2.rgb; NowDetailBlend = _DetailBlendFactor;
+            NowEnvTint = _EnvMapTint.rgb; NowPhongBoost = _PhongBoost; NowIllum = 0.0;
+            NowEmissive = _EmissiveBlendTint.rgb * _EmissiveBlendStrength;
+            NowFrames = -1.0;
+            if (_ProxyOn < 0.5) return;
+            if (_ProxyUseB.x > 0.5) NowColor = SourceProxyRow(8);
+            if (_ProxyUseB.y > 0.5) { half4 row = SourceProxyRow(9); NowColor2 = row.rgb; NowDetailBlend = _DetailBlendFactor > 0.0 ? row.a : 0.0; }
+            if (_ProxyUseB.z > 0.5) NowIllum = half4(SourceProxyRow(10).rgb, 1.0);
+            if (_ProxyUseB.w > 0.5) { half4 row = SourceProxyRow(11); NowEnvTint = row.rgb; NowPhongBoost = row.a; }
+            if (_ProxyUseC.x > 0.5) { half4 row = SourceProxyRow(12); NowEmissive = row.rgb * row.a; }
+            if (_ProxyUseC.y > 0.5) NowFrames = SourceProxyFrames();
+        }
 
         struct Input
         {
@@ -330,6 +367,7 @@ Shader "Source/SourceGeneric"
             half SfmExponent;   // Source phong exponent
             half3 SfmSpecTint;  // Source specular tint: $phongtint, or the albedo tint from the exponent map
             half3 SfmSelfIllum; // Source self-illum mask per channel (0..1)
+            float3 SfmWorldPos; // for the exact falloff of imported SFM lights
             half3 SfmBaked;     // map static prop: baked vertex lighting (linear), when _SourceStaticLighting is on
         };
 
@@ -371,17 +409,18 @@ Shader "Source/SourceGeneric"
             return tile * tileSize + clamp(uv * tileSize, inset, tileSize - inset);
         }
 
-        float2 SourceFlipbookUv(float2 uv, half4 animation, float2 texelSize)
+        // stillFrame: the frame VMT animation picked, or -1 to play at the texture's own speed.
+        float2 SourceFlipbookUv(float2 uv, half4 animation, float2 texelSize, float stillFrame)
         {
             if (_FlipbookEnabled <= 0.5)
                 return uv;
             float frameCount = max(1.0, floor(animation.x + 0.5));
             float columns = max(1.0, floor(animation.y + 0.5));
             float rows = max(1.0, floor(animation.z + 0.5));
-            if (frameCount <= 1.0 || animation.w <= 0.0)
+            if (frameCount <= 1.0)
                 return uv;
 
-            float frame = floor(_Time.y * animation.w * max(_AnimationSpeed, 0.0));
+            float frame = stillFrame >= 0.0 ? stillFrame : floor(_Time.y * max(animation.w, 0.0) * max(_AnimationSpeed, 0.0));
             return SourceFlipbookUvForFrame(uv, frame, frameCount, columns, rows, texelSize);
         }
 
@@ -427,6 +466,7 @@ Shader "Source/SourceGeneric"
             float currentFrame = SourceBaseFlipbookFrame(currentStep, frameCount, playbackMode, startFrame);
             float nextFrame = SourceBaseFlipbookFrame(currentStep + 1.0, frameCount, playbackMode, startFrame);
             blend = animation.w > 0.0 && _AnimationSpeed > 0.0 ? frac(framePosition) : 0.0;
+            if (NowFrames.x >= 0.0) { currentFrame = nextFrame = NowFrames.x; blend = 0.0; }
             currentUv = SourceFlipbookUvForFrame(uv, currentFrame, frameCount,
                 columns, rows, texelSize);
             nextUv = SourceFlipbookUvForFrame(uv, nextFrame, frameCount,
@@ -435,6 +475,7 @@ Shader "Source/SourceGeneric"
 
         void SourceSurf(Input IN, inout SourceSurfaceOutput o)
         {
+            SourceProxyBegin();
             float2 baseSourceUv = SourceTextureUv(IN.sourceUv, _MainTex_ST);
             if (_BaseDistortionEnabled > 0.5 && _BaseDistortionStrength > 0.0)
             {
@@ -443,7 +484,9 @@ Shader "Source/SourceGeneric"
                 half2 distortion = UNITY_SAMPLE_TEX2D_SAMPLER(_BaseDistortionMap, _MainTex, distortionUv).rg * 2.0 - 1.0;
                 baseSourceUv += distortion * _BaseDistortionStrength;
             }
-            float2 baseUv = SourceRotateUv(baseSourceUv, _SourceTextureRotation) + _BaseScrollVector.xy * _Time.y;
+            float2 baseUv = _ProxyOn > 0.5 && _ProxyUseA.x > 0.5
+                ? SourceProxyUv(IN.sourceUv, 0)
+                : SourceRotateUv(baseSourceUv, _SourceTextureRotation) + _BaseScrollVector.xy * _Time.y;
             float2 baseFrameUv, nextBaseFrameUv;
             half baseFrameBlend;
             SourceFlipbookUvPair(baseUv, _BaseAnimation, _MainTex_TexelSize.xy,
@@ -460,13 +503,14 @@ Shader "Source/SourceGeneric"
             half4 combined = baseSample;
             float2 detailUv = SourceRotateUv(SourceTextureUv(IN.sourceUv, _DetailTex_ST), _DetailTexRotation) * _DetailScale +
                 _DetailScrollVector.xy * _Time.y;
-            detailUv = SourceFlipbookUv(detailUv, _DetailAnimation, _DetailTex_TexelSize.xy);
+            if (_ProxyOn > 0.5 && _ProxyUseA.z > 0.5) detailUv = SourceProxyUv(IN.sourceUv, 4);
+            detailUv = SourceFlipbookUv(detailUv, _DetailAnimation, _DetailTex_TexelSize.xy, NowFrames.z);
             half4 detailSample = UNITY_SAMPLE_TEX2D_SAMPLER(_DetailTex, _MainTex, detailUv);
             if (_DetailTexIsLinear > 0.5)
                 detailSample.rgb = GammaToLinearSpace(detailSample.rgb); // Source reads non-mod2x detail as sRGB
             // $detailblendfactor is NOT clamped in Source: mod2x with a factor of 2 or 5 deliberately
             // exaggerates the detail (scratched / worn metal). Mode numbers are Source's TCOMBINE_*.
-            half detailFactor = max(_DetailBlendFactor, 0.0);
+            half detailFactor = max(NowDetailBlend, 0.0);
             half3 detailGlow = 0.0;
             if (_DetailBlendMode < 0.5)
                 combined.rgb *= lerp(1.0, detailSample.rgb * 2.0, detailFactor); // mod2x, read linear
@@ -502,29 +546,34 @@ Shader "Source/SourceGeneric"
             // skin_ps20b: with $blendtintbybasealpha the whole modulation ($color * $color2) is applied only
             // where the base alpha marks it; elsewhere the texture stays as it is.
             half4 baseColor = combined;
-            half3 modulation = _Color.rgb * _Color2.rgb;
+            half3 modulation = NowColor.rgb * NowColor2;
             if (_BlendTintByBaseAlphaEnabled > 0.5)
                 baseColor.rgb = lerp(combined.rgb, combined.rgb * modulation, saturate(baseAlpha));
             else
                 baseColor.rgb *= modulation;
-            baseColor.a *= _Color.a;
+            baseColor.a *= NowColor.a;
             baseColor.rgb *= lerp(1.0, IN.color.rgb, _SourceStaticLighting > 0.5 ? 0.0 : saturate(_VertexColor)); // baked prop light is not a tint
             baseColor.a *= lerp(1.0, IN.color.a, saturate(_VertexAlpha));
 
             if (_Mode > 0.5 && _Mode < 1.5)
                 clip(baseColor.a - _Cutoff);
+            #ifdef UNITY_PASS_SHADOWCASTER
+            // Glass, glows and other see-through materials throw no shadow in Source.
+            if (_Mode > 1.5) clip(-1);
+            #endif
 
             o.Albedo = baseColor.rgb;
             o.Alpha = baseColor.a;
             float2 normalUv = SourceRotateUv(SourceTextureUv(IN.sourceUv, _BumpMap_ST), _BumpMapRotation) + _BumpScrollVector.xy * _Time.y;
-            normalUv = SourceFlipbookUv(normalUv, _BumpAnimation, _BumpMap_TexelSize.xy);
+            if (_ProxyOn > 0.5 && _ProxyUseA.y > 0.5) normalUv = SourceProxyUv(IN.sourceUv, 2);
+            normalUv = SourceFlipbookUv(normalUv, _BumpAnimation, _BumpMap_TexelSize.xy, NowFrames.y);
             half4 normalSample = UNITY_SAMPLE_TEX2D_SAMPLER(_BumpMap, _MainTex, normalUv);
             o.Normal = UnpackScaleNormal(normalSample, _BumpScale);
             if (_HasDetailNormal > 0.5)
             {
                 float2 detailNormalUv = SourceRotateUv(SourceTextureUv(IN.sourceUv, _DetailNormalMap_ST), _DetailNormalMapRotation) * _DetailScale +
                     _DetailNormalScrollVector.xy * _Time.y;
-                detailNormalUv = SourceFlipbookUv(detailNormalUv, _DetailNormalAnimation, _DetailNormalMap_TexelSize.xy);
+                detailNormalUv = SourceFlipbookUv(detailNormalUv, _DetailNormalAnimation, _DetailNormalMap_TexelSize.xy, -1.0);
                 half3 detailNormal = UnpackScaleNormal(UNITY_SAMPLE_TEX2D_SAMPLER(_DetailNormalMap, _MainTex, detailNormalUv), _DetailNormalScale);
                 o.Normal = BlendNormals(o.Normal, detailNormal);
             }
@@ -535,7 +584,8 @@ Shader "Source/SourceGeneric"
                 o.Normal.z = -o.Normal.z;
 
             float2 selfIllumUv = SourceRotateUv(SourceTextureUv(IN.sourceUv, _SelfIllumMask_ST), _SelfIllumMaskRotation);
-            selfIllumUv = SourceFlipbookUv(selfIllumUv, _SelfIllumAnimation, _SelfIllumMask_TexelSize.xy);
+            if (_MasksFollowBase > 0.5) selfIllumUv = baseUv;
+            selfIllumUv = SourceFlipbookUv(selfIllumUv, _SelfIllumAnimation, _SelfIllumMask_TexelSize.xy, -1.0);
             // Source: the self-illum mask is RGB (or base alpha without a mask texture), read linear.
             half3 illumMask3 = _HasSelfIllumMask > 0.5
                 ? UNITY_SAMPLE_TEX2D_SAMPLER(_SelfIllumMask, _MainTex, selfIllumUv).rgb
@@ -584,7 +634,7 @@ Shader "Source/SourceGeneric"
                 float2 blendDx = ddx(rawBlendUv);
                 float2 blendDy = ddy(rawBlendUv);
                 float2 distortedBlendUv = SourceFlipbookUv(frac(rawBlendUv), _EmissiveBlendAnimation,
-                    _EmissiveBlendTex_TexelSize.xy);
+                    _EmissiveBlendTex_TexelSize.xy, -1.0);
                 #if defined(UNITY_SEPARATE_TEXTURE_SAMPLER)
                 half3 blendSample = _EmissiveBlendTex.SampleGrad(sampler_MainTex, distortedBlendUv, blendDx, blendDy).rgb;
                 #else
@@ -599,7 +649,7 @@ Shader "Source/SourceGeneric"
                 half flicker = 1.0 - _EmissiveBlendFlicker *
                     (0.5 + 0.5 * sin(timeValue * 7.0 + baseUv.x * 13.0 + baseUv.y * 9.0));
                 half3 scrollingEmission = blendSample * blendMask *
-                    _EmissiveBlendTint.rgb * _EmissiveBlendStrength * flicker;
+                    NowEmissive * flicker;
                 o.Emission += scrollingEmission;
             }
             float2 envMaskUv = SourceRotateUv(SourceTextureUv(IN.sourceUv, _EnvMapMask_ST), _EnvMapMaskRotation);
@@ -623,7 +673,7 @@ Shader "Source/SourceGeneric"
                         envMask = 1.0 - envMask;
                 }
                 else if (_BaseAlphaEnvMapMask > 0.5)
-                    envMask = baseAlpha;
+                    envMask = 1.0 - baseAlpha; // Source reads this mask backwards: a solid alpha does not reflect
                 else if (_NormalMapAlphaEnvMapMaskEnabled > 0.5)
                     envMask = normalAlphaMask;
             }
@@ -634,7 +684,7 @@ Shader "Source/SourceGeneric"
             half4 exponentSample = half4(1.0, 0.0, 0.0, 1.0);
             if (_HasPhongExponentTexture > 0.5)
             {
-                float2 exponentUv = SourceRotateUv(baseSourceUv, _PhongExponentTextureRotation);
+                float2 exponentUv = _MasksFollowBase > 0.5 ? baseUv : SourceRotateUv(baseSourceUv, _PhongExponentTextureRotation);
                 // Source exponent maps store per-pixel exponent in red; alpha is reserved
                 // for rim masks in VMTs that enable $rimmask.
                 exponentSample = UNITY_SAMPLE_TEX2D_SAMPLER(_PhongExponentTexture, _MainTex, exponentUv);
@@ -660,12 +710,14 @@ Shader "Source/SourceGeneric"
             o.SfmExponent = _PhongExponentFromTexture > 0.5 && _HasPhongExponentTexture > 0.5
                 ? 1.0 + 149.0 * exponentSample.r
                 : max(1.0, _PhongExponent);
+            o.SfmWorldPos = IN.worldPos;
             o.SfmBaked = _SourceStaticLighting > 0.5 ? IN.color.rgb : half3(0.0, 0.0, 0.0);
         }
 
         // $selfillumtint as Source uses it (raw, may be negative); older materials only have the colour.
         half3 SourceSelfIllumTint()
         {
+            if (NowIllum.a > 0.5) return NowIllum.rgb;
             return _SelfIllumTintRaw.w > 0.5 ? (half3)_SelfIllumTintRaw.rgb : _SelfIllumTint.rgb;
         }
 
@@ -692,7 +744,7 @@ Shader "Source/SourceGeneric"
                 glow = SourceGlowFraction(o, color.rgb);
             #endif
 
-            if (_Mode > 1.5 && _SFMFogReceive > 0.5 && _SFMStencil < 16.0)
+            if (_Mode > 1.5 && _SFMFogReceive > 0.5 && fmod(_SFMStencil, 128.0) < 16.0)
             {
                 half4 fog = SFMFogAt(IN.worldPos);
                 fog.a *= 1.0 - glow;
@@ -777,10 +829,12 @@ Shader "Source/SourceGeneric"
             // $phong forces half-Lambert diffuse unless $phongdisablehalflambert is set.
             half useHalfLambert = max(step(0.5, _HalfLambert),
                 step(0.5, _Phong) * (1.0 - step(0.5, _PhongDisableHalfLambert)));
+            // SFM session lights are "projected lights": plain Lambert, no light warp, no rim (skin_ps30, flashlight variant).
+            if (SourceSfmLightActive > 0.5) useHalfLambert = 0.0;
             half lambert = saturate(nDotL);
             half wrapped = saturate(nDotL * 0.5 + 0.5);
             half3 diffuseResponse;
-            if (_HasLightWarpTexture > 0.5)
+            if (_HasLightWarpTexture > 0.5 && SourceSfmLightActive < 0.5)
             {
                 // common_vertexlitgeneric DiffuseTerm: with a light warp the half-Lambert value is NOT
                 // squared; the warp is read at it and doubled. tex1D reads (f, f) in D3D; Unity's v runs
@@ -803,10 +857,17 @@ Shader "Source/SourceGeneric"
 
             // $selfillum replaces the diffuse lighting where the (RGB) mask is set
             half3 illum = s.SfmSelfIllum;
+            half illumBoost = _SelfIllumStrength;
+            if (_SelfIllumFresnel.w > 0.0)
+            {
+                // $selfillumfresnel: the glow changes with the viewing angle (skin / vertexlit bump shaders).
+                illum *= saturate(pow(max(nDotV, 1e-4), _SelfIllumFresnel.z) * _SelfIllumFresnel.x + _SelfIllumFresnel.y);
+                illumBoost *= _SelfIllumFresnel.w;
+            }
             #if defined(UNITY_PASS_FORWARDADD)
             color *= 1.0 - illum;
             #else
-            color = lerp(color, s.Albedo * SourceSelfIllumTint() * _SelfIllumStrength, illum);
+            color = lerp(color, s.Albedo * SourceSelfIllumTint() * illumBoost, illum);
             color = max(color, 0.0); // Source clamps the diffuse part before adding specular
             #endif
 
@@ -834,9 +895,9 @@ Shader "Source/SourceGeneric"
                     spec3 *= UNITY_SAMPLE_TEX2D_SAMPLER(_PhongWarpTexture, _MainTex, phongWarpUv).rgb;
                     fresnelMultiply = 1.0;
                 }
-                specular = directLight * spec3 * lambert * fresnelMultiply * s.SfmData.x * _PhongBoost;
+                specular = directLight * spec3 * lambert * fresnelMultiply * s.SfmData.x * NowPhongBoost;
 
-                if (_RimLight > 0.5)
+                if (_RimLight > 0.5 && SourceSfmLightActive < 0.5)
                 {
                     half rimFresnel = fresnelBase * fresnelBase;
                     half rimMultiply = s.SfmData.y * rimFresnel;
@@ -854,7 +915,7 @@ Shader "Source/SourceGeneric"
             #if !defined(UNITY_PASS_FORWARDADD)
             half envFresnel = lerp(1.0, fresnel, saturate(_EnvMapFresnel));
             if (s.Specular > 0.0)
-                color += SourceEnvContrast(SourceEnvReflection(normal, view, gi) * _EnvMapTint.rgb * s.Specular * envFresnel);
+                color += SourceEnvContrast(SourceEnvReflection(normal, view, gi) * NowEnvTint * s.Specular * envFresnel);
             // Source sums unclamped (a negative tint or mod2x albedo can subtract), then clamps.
             color = max(color, 0.0);
             if (SourcePremultiplied())
@@ -870,12 +931,30 @@ Shader "Source/SourceGeneric"
 
         half4 LightingSourcePhong(SourceSurfaceOutput s, half3 viewDir, UnityGI gi)
         {
+            // Swap Unity's distance falloff for SFM's on imported session lights; cone, gobo and shadows stay.
+            // (Unity does not call LightingSourcePhong_GI in the forward-add pass, so it has to happen here.)
+            #if defined(UNITY_PASS_FORWARDADD) && defined(SPOT)
+            if (_SfmLightCount > 0.5)
+            {
+                int sfmLight = SfmFindLight(_WorldSpaceLightPos0.xyz, normalize(unity_WorldToLight[2].xyz));
+                if (sfmLight >= 0)
+                {
+                    SourceSfmLightActive = 1.0;
+                    float4 lightCoord = mul(unity_WorldToLight, float4(s.SfmWorldPos, 1.0));
+                    float unityFalloff = tex2D(_LightTextureB0, dot(lightCoord.xyz, lightCoord.xyz).xx).r;
+                    float sfmFalloff = SfmFalloff(sfmLight, distance(s.SfmWorldPos, _WorldSpaceLightPos0.xyz));
+                    gi.light.color *= sfmFalloff / (max(unityFalloff, 1e-4) * _SfmLightPos[sfmLight].w);
+                    gi.light.color *= SFM_GOBO_TINT(sfmLight, saturate(lightCoord.xy / lightCoord.w + 0.5), sampler_MainTex);
+                }
+            }
+            #endif
             // A map's static prop with VRAD's baked vertex lighting: like Source, that light (sun, bounce, sky)
             // replaces the real-time lights and the ambient, so the prop matches the lightmapped world around it.
             if (_SourceStaticLighting > 0.5)
             {
                 #if defined(UNITY_PASS_FORWARDADD)
-                return half4(0.0, 0.0, 0.0, s.Alpha);
+                // (an SFM session light is a projected light: Source adds it on top of the baked light)
+                if (SourceSfmLightActive < 0.5) return half4(0.0, 0.0, 0.0, s.Alpha);
                 #else
                 gi.light.color = half3(0.0, 0.0, 0.0);
                 gi.indirect.diffuse = s.SfmBaked * (_SourceBspWorldGrade.w > 0.5 ? _SourceBspWorldGrade.rgb : half3(1.0, 1.0, 1.0));
@@ -930,7 +1009,7 @@ Shader "Source/SourceGeneric"
                 float2 warpUv = clamp(float2(saturate(phong), saturate(fresnelAmount)), warpInset, 1.0 - warpInset);
                 phongWarpTint = UNITY_SAMPLE_TEX2D_SAMPLER(_PhongWarpTexture, _MainTex, warpUv).rgb;
             }
-            half3 phongColor = _PhongTint.rgb * phongWarpTint * phong * _PhongBoost * phongDiffuse * fresnel * _Phong;
+            half3 phongColor = _PhongTint.rgb * phongWarpTint * phong * NowPhongBoost * phongDiffuse * fresnel * _Phong;
             if (_PhongAlbedoTint > 0.5) phongColor *= s.Albedo;
             color += phongColor * directLight;
 
@@ -938,7 +1017,7 @@ Shader "Source/SourceGeneric"
             half envFresnel = pow(1.0 - saturate(dot(normal, view)), 5.0);
             half envFresnelWeight = lerp(1.0, envFresnel, saturate(_EnvMapFresnel));
             if (s.Specular > 0.0)
-                color += SourceEnvContrast(SourceEnvReflection(normal, view, gi) * _EnvMapTint.rgb * s.Specular * envFresnelWeight);
+                color += SourceEnvContrast(SourceEnvReflection(normal, view, gi) * NowEnvTint * s.Specular * envFresnelWeight);
 
             half rim = pow(1.0 - saturate(dot(normal, view)), max(0.1, _RimLightExponent)) * _RimLight * _RimLightBoost;
             color += _PhongTint.rgb * rim;

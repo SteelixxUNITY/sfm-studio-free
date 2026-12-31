@@ -60,6 +60,9 @@ namespace MdlUnityImporter
         /// <summary>The map ambient that should light a point: the map it is inside, else the first active one.</summary>
         public static SourceBspAmbientLighting Find(Vector3 worldPosition)
         {
+            // Outside Play mode OnDisable does not run, so deleted maps (an import's temporary copy, a closed scene) stay
+            // in the list; with only dead entries left the live map was never looked for and everything stayed grey.
+            for (int i = Active.Count - 1; i >= 0; i--) if (Active[i] == null) Active.RemoveAt(i);
             if (Active.Count == 0)
                 foreach (SourceBspAmbientLighting map in FindObjectsOfType<SourceBspAmbientLighting>())
                     if (map.isActiveAndEnabled && !Active.Contains(map)) Active.Add(map);

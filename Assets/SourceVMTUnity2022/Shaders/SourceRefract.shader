@@ -47,6 +47,14 @@ Shader "Source/SourceRefract"
         [HideInInspector] _BumpMapRotation ("Normal 1 Rotation", Float) = 0
         [HideInInspector] _DetailNormalMapRotation ("Normal 2 Rotation", Float) = 0
         [HideInInspector] _SFMFogReceive ("Receive SFM Fog", Float) = 1
+        [HideInInspector] [NoScaleOffset] _ProxyTex ("VMT Animation Table", 2D) = "black" {}
+        [HideInInspector] _ProxyOn ("Play VMT Animation", Float) = 0
+        [HideInInspector] _ProxyPeriod ("VMT Animation Length (s)", Float) = 1
+        [HideInInspector] _ProxySpeed ("VMT Animation Speed", Float) = 1
+        [HideInInspector] _ProxyUseA ("VMT Animation: Transforms", Vector) = (0,0,0,0)
+        [HideInInspector] _ProxyUseB ("VMT Animation: Colors", Vector) = (0,0,0,0)
+        [HideInInspector] _ProxyUseC ("VMT Animation: Glow, Frames, Refraction", Vector) = (0,0,0,0)
+        [HideInInspector] _MasksFollowBase ("Glow And Exponent Masks Use The Base Texture's UV", Float) = 0
         [HDR] _CoreGlowColor ("Core Glow Color", Color) = (0,0,0,1)
         _CoreGlowFalloff ("Core Glow Center Falloff", Range(0,8)) = 1.5
         _CoreGlowTextureMask ("Core Glow Uses Tint Texture", Range(0,1)) = 1
@@ -74,6 +82,7 @@ Shader "Source/SourceRefract"
             #include "UnityCG.cginc"
             #include "UnityStandardUtils.cginc"
             #include "SFMFog.cginc"
+            #include "SourceProxies.cginc"
 
             half _SFMFogReceive;
             UNITY_DECLARE_SCREENSPACE_TEXTURE(_SourceGrabTexture);
@@ -224,6 +233,9 @@ Shader "Source/SourceRefract"
                 o.uvTint.zw = v.uv * _RefractTintDistortionMap_ST.xy + _RefractTintDistortionMap_ST.zw +
                     _RefractTintDistortionScroll.xy * timeValue;
 
+                if (_ProxyOn > 0.5 && _ProxyUseA.y > 0.5) o.uvNormals.xy = SourceProxyUv(v.uv, 2);
+                if (_ProxyOn > 0.5 && _ProxyUseA.x > 0.5) o.uvTint.xy = SourceProxyUv(v.uv, 0);
+
                 o.uvDuDv = RotateUv(v.uv * _DuDvMap_ST.xy + _DuDvMap_ST.zw, _BumpMapRotation) +
                     _DuDvScrollVector.xy * timeValue;
                 o.worldPos = mul(unity_ObjectToWorld, v.vertex).xyz;
@@ -242,6 +254,9 @@ Shader "Source/SourceRefract"
             half4 frag(v2f i) : SV_Target
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
+                bool moving = _ProxyOn > 0.5;
+                half4 nowTint = moving && _ProxyUseC.z > 0.5 ? (half4)SourceProxyRow(14) : half4(_RefractTint.rgb, _RefractAmount);
+                half4 nowColor = moving && _ProxyUseB.x > 0.5 ? (half4)SourceProxyRow(8) : half4(_Color.rgb, _Alpha * _Color.a);
 
                 float2 uvA0, uvA1;
                 float blendA;
@@ -272,8 +287,8 @@ Shader "Source/SourceRefract"
                 }
 
                 float2 screenUv = i.grabPos.xy / i.grabPos.w;
-                screenUv = saturate(screenUv + flowNormal.xy * (_RefractAmount * _RefractDistortionScale * 0.01) +
-                    duDv * (_DuDvStrength * _RefractAmount));
+                screenUv = saturate(screenUv + flowNormal.xy * (nowTint.a * _RefractDistortionScale * 0.01) +
+                    duDv * (_DuDvStrength * nowTint.a));
 
                 half3 refracted = GrabScene(screenUv);
                 if (_BlurAmount > 0.001)
@@ -299,7 +314,7 @@ Shader "Source/SourceRefract"
                 if (tintBlend > 0.001)
                     tintTexture = lerp(tintTexture, tex2D(_RefractTintTexture, tintUv1).rgb, tintBlend);
                 // Source: refractTint = 2 * $refracttint * tintTexture (the 2x only when a tint texture is set).
-                half3 finalColor = refracted * tintTexture * _RefractTintTextureScale * _RefractTint.rgb * _Color.rgb;
+                half3 finalColor = refracted * tintTexture * _RefractTintTextureScale * nowTint.rgb * nowColor.rgb;
 
                 half3 worldNormal = normalize(i.worldTangent * flowNormal.x +
                     i.worldBitangent * flowNormal.y + i.worldNormal * flowNormal.z);
@@ -350,7 +365,7 @@ Shader "Source/SourceRefract"
                     half3 glassReflection = lerp(reflectionSample * _EnvMapTint.rgb, glassFog.rgb, glassFog.a);
                     finalColor = lerp(finalColor, glassReflection, reflectionWeight);
                 }
-                return half4(finalColor, _Alpha * _Color.a);
+                return half4(finalColor, nowColor.a);
             }
             ENDCG
         }

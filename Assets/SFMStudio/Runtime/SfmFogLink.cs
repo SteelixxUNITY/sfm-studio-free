@@ -77,7 +77,7 @@ namespace SfmStudio
 
             Shader.SetGlobalVector(FogColorId, new Vector4(fogColor.r, fogColor.g, fogColor.b, fogColor.a));
             Shader.SetGlobalVector(FogLinearId, new Vector4(Get(material, "_LinStart", 5f), Get(material, "_LinEnd", 120f),
-                Get(material, "_LinMax", 0.8f), quadCoversTransparents ? 0f : 1f));
+                Get(material, "_LinMax", 0.8f), quadCoversTransparents ? 0f : Get(material, "_FogCurve", 1f) < 0.5f ? 2f : 1f));
             Shader.SetGlobalVector(FogHeightId, new Vector4(Get(material, "_Density", 0f), Get(material, "_FogHeight", 0f),
                 Get(material, "_HeightFalloff", 0.15f), 0f));
             Shader.SetGlobalVector(FogSunDirId, new Vector4(sunDir.x, sunDir.y, sunDir.z, Get(material, "_SunPower", 8f)));

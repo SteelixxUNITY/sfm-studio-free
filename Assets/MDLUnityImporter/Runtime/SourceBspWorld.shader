@@ -60,6 +60,7 @@ Shader "Source/BSP World"
 
         Pass
         {
+            Name "FORWARD"
             Tags { "LightMode"="ForwardBase" }
             Cull [_Cull]
             Blend [_SrcBlend] [_DstBlend]
@@ -220,6 +221,7 @@ Shader "Source/BSP World"
 
         Pass
         {
+            Name "SHADOWCASTER"
             Tags { "LightMode"="ShadowCaster" }
             Cull [_Cull]
             ZWrite On

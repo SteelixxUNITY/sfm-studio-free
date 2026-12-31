@@ -3,6 +3,7 @@
 // Do not redistribute, resell, share keys, or crack / bypass the key check.
 
 using System;
+using System.Collections.Generic;
 using UnityEditor;
 
 namespace MdlUnityImporter
@@ -24,8 +25,21 @@ namespace MdlUnityImporter
                    name.IndexOf("dudv", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
+        /// <summary>
+        /// Textures a session import has just converted, and what they are. Setting them up here saves importing every
+        /// normal map twice (once with Unity's defaults, once with the right settings). Empty outside such an import.
+        /// </summary>
+        internal static readonly Dictionary<string, SourceTextureUsage> Expected =
+            new Dictionary<string, SourceTextureUsage>(StringComparer.OrdinalIgnoreCase);
+
         private void OnPreprocessTexture()
         {
+            SourceTextureUsage usage;
+            if (Expected.TryGetValue(assetPath, out usage) && usage != SourceTextureUsage.Cubemap)
+            {
+                TextureImporter converted = assetImporter as TextureImporter;
+                if (converted != null) SourceMaterialImportUtility.ApplyTextureSettings(converted, assetPath, usage);
+            }
             if (!IsSourceDuDvTexture(assetPath)) return;
             TextureImporter importer = assetImporter as TextureImporter;
             if (importer == null) return;

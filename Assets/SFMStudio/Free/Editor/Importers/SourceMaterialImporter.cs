@@ -14,17 +14,23 @@ using UnityEngine.Rendering;
 namespace MdlUnityImporter
 {
     /// <summary>Imports Source 1 KeyValues VMT materials, including six-sided skybox materials.</summary>
-    [ScriptedImporter(16, "vmt")] // 16: patch "include" with a "materials/" prefix (map cubemap patches: water, glass) resolves. 15: Water -> Source/Water (depth fog, fresnel reflection, animated normals). 14: texture paths resolved in on-disk case + import textures first (white props). 13: Water -> refract + DuDv flow. 12: SFM picks the <shader>_hdr_dx9/_dx9 fallback block; $envmapcontrast/saturation
+    [ScriptedImporter(20, "vmt")] // 20: "x.vmt" as a texture name. 19: every material proxy (SourceVmtMotion), top-down texture transforms, UnlitTwoTexture, decals, still frames, AO mark. 17: UnlitGeneric $color2 tint. 16: patch "include" with a "materials/" prefix (map cubemap patches: water, glass) resolves. 15: Water -> Source/Water (depth fog, fresnel reflection, animated normals). 14: texture paths resolved in on-disk case + import textures first (white props). 13: Water -> refract + DuDv flow. 12: SFM picks the <shader>_hdr_dx9/_dx9 fallback block; $envmapcontrast/saturation
     public sealed class SourceVmtImporter : ScriptedImporter
     {
+        /// <summary>One channel of a VMT colour as Source's shaders get it (gamma to linear, table steps included).</summary>
+        internal static float LinearChannel(float value) { return SourceLinearChannel(value, PlayerSettings.colorSpace == ColorSpace.Linear); }
+
         public override void OnImportAsset(AssetImportContext context)
         {
             try
             {
                 SourceVmtData source = SourceVmtData.Parse(File.ReadAllText(context.assetPath));
                 ResolvePatchMaterial(context, context.assetPath, source, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
-                EvaluateStaticProxies(source);
+                SourceVmtMotion motion = SourceVmtMotion.Prepare(source);
+                // Source starts blending by itself as soon as something fades $alpha.
+                if (motion != null && motion.FadesOut && !IsEnabled(source.Get("$additive")) && !IsEnabled(source.Get("$alphatest"))) source.Set("$translucent", "1");
                 Material material = CreateMaterial(context, source);
+                if (motion != null) motion.Apply(context, material);
                 material.name = Path.GetFileNameWithoutExtension(context.assetPath);
                 context.AddObjectToAsset("material", material);
                 context.SetMainObject(material);
@@ -33,90 +39,6 @@ namespace MdlUnityImporter
             {
                 context.LogImportError("Source VMT material import failed: " + exception.Message);
             }
-        }
-
-        /// <summary>
-        /// Runs the material proxies whose inputs are fixed VMT values (Clamp, Equals, Add, Subtract,
-        /// Multiply, Divide, Int, Frac), in VMT order, writing their result variables back into the VMT.
-        /// Workshop models use these to copy one parameter into another, e.g. a visor whose
-        /// $envmaptint and $phongtint are Clamp($color) and whose $color2 is zeroed. Proxies that read
-        /// time or entity state are skipped (their inputs are not in the VMT).
-        /// </summary>
-        private static void EvaluateStaticProxies(SourceVmtData source)
-        {
-            if (source == null) return;
-            foreach (SourceVmtProxy proxy in source.Proxies)
-            {
-                string name = proxy.Name.Trim().ToLowerInvariant();
-                string result = proxy.Get("resultvar").Trim().Trim('"');
-                if (string.IsNullOrEmpty(result) || !result.StartsWith("$")) continue;
-                float[] a = ProxyOperand(source, proxy.Get("srcvar1"));
-                float[] b = ProxyOperand(source, proxy.Get("srcvar2"));
-                float[] output = null;
-                switch (name)
-                {
-                    case "equals":
-                        output = a;
-                        break;
-                    case "clamp":
-                    {
-                        float[] min = ProxyOperand(source, proxy.Get("min"));
-                        float[] max = ProxyOperand(source, proxy.Get("max"));
-                        if (a == null || min == null || max == null) break;
-                        output = new float[a.Length];
-                        for (int i = 0; i < a.Length; i++)
-                            output[i] = Mathf.Clamp(a[i], min[Mathf.Min(i, min.Length - 1)], max[Mathf.Min(i, max.Length - 1)]);
-                        break;
-                    }
-                    case "add": output = ProxyCombine(a, b, (x, y) => x + y); break;
-                    case "subtract": output = ProxyCombine(a, b, (x, y) => x - y); break;
-                    case "multiply": output = ProxyCombine(a, b, (x, y) => x * y); break;
-                    case "divide": output = ProxyCombine(a, b, (x, y) => Mathf.Approximately(y, 0f) ? 0f : x / y); break;
-                    case "int":
-                        if (a != null) { output = new float[a.Length]; for (int i = 0; i < a.Length; i++) output[i] = (float)Math.Truncate(a[i]); }
-                        break;
-                    case "frac":
-                        if (a != null) { output = new float[a.Length]; for (int i = 0; i < a.Length; i++) output[i] = a[i] - Mathf.Floor(a[i]); }
-                        break;
-                }
-                if (output == null || output.Length == 0) continue;
-                string[] parts = new string[output.Length];
-                for (int i = 0; i < output.Length; i++) parts[i] = output[i].ToString("0.######", CultureInfo.InvariantCulture);
-                source.Set(result, output.Length == 1 ? parts[0] : "[" + string.Join(" ", parts) + "]");
-            }
-        }
-
-        private static float[] ProxyCombine(float[] a, float[] b, Func<float, float, float> op)
-        {
-            if (a == null || b == null) return null;
-            int count = Mathf.Max(a.Length, b.Length);
-            float[] result = new float[count];
-            for (int i = 0; i < count; i++)
-                result[i] = op(a[Mathf.Min(i, a.Length - 1)], b[Mathf.Min(i, b.Length - 1)]);
-            return result;
-        }
-
-        /// <summary>A proxy operand: a $variable from the VMT, or a literal number / vector.</summary>
-        private static float[] ProxyOperand(SourceVmtData source, string text)
-        {
-            if (string.IsNullOrWhiteSpace(text)) return null;
-            string value = text.Trim().Trim('"');
-            if (value.StartsWith("$"))
-            {
-                value = source.Get(value);
-                if (string.IsNullOrWhiteSpace(value)) return null;
-                value = value.Trim().Trim('"');
-            }
-            bool bytes = value.StartsWith("{");
-            string[] tokens = value.Trim('[', ']', '{', '}', '(', ')').Split(new[] { ' ', '\t', ',' }, StringSplitOptions.RemoveEmptyEntries);
-            if (tokens.Length == 0) return null;
-            float[] result = new float[tokens.Length];
-            for (int i = 0; i < tokens.Length; i++)
-            {
-                if (!float.TryParse(tokens[i], NumberStyles.Float, CultureInfo.InvariantCulture, out result[i])) return null;
-                if (bytes) result[i] /= 255f;
-            }
-            return result;
         }
 
         private static void ResolvePatchMaterial(AssetImportContext context, string assetPath,
@@ -297,10 +219,10 @@ namespace MdlUnityImporter
 
             ConfigureAlpha(material, false, false);
 
-            ApplyTextureTransform(material, "_ScleraTex", source.Get("$basetexturetransform"));
-            ApplyTextureTransform(material, "_IrisTex", FirstValue(source.Get("$iristransform"), source.Get("$basetexturetransform")));
-            ApplyTextureTransform(material, "_CorneaTex", source.Get("$corneatexturetransform"));
-            ApplyTextureTransform(material, "_OcclusionTex", source.Get("$ambientoccltexturetransform"));
+            ApplyTextureTransform(material, "_ScleraTex", source, "$basetexturetransform");
+            ApplyTextureTransform(material, "_IrisTex", source, "$iristransform", "$basetexturetransform");
+            ApplyTextureTransform(material, "_CorneaTex", source, "$corneatexturetransform");
+            ApplyTextureTransform(material, "_OcclusionTex", source, "$ambientoccltexturetransform");
 
             ConfigureTextureWrap(material, "_ScleraTex", source);
             ConfigureTextureWrap(material, "_IrisTex", source);
@@ -376,10 +298,13 @@ namespace MdlUnityImporter
                 return card;
             }
 
+            bool twoTexture = string.Equals(source.Shader, "UnlitTwoTexture", StringComparison.OrdinalIgnoreCase);
+            bool decal = string.Equals(source.Shader, "DecalModulate", StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(source.Shader, "Modulate", StringComparison.OrdinalIgnoreCase);
             bool particle = string.Equals(source.Shader, "SpriteCard", StringComparison.OrdinalIgnoreCase) ||
                             string.Equals(source.Shader, "ParticleSphere", StringComparison.OrdinalIgnoreCase) ||
-                            HasSourceParticleMaterialFeatures(source);
-            bool unlit = string.Equals(source.Shader, "UnlitGeneric", StringComparison.OrdinalIgnoreCase) ||
+                            (!twoTexture && !decal && HasSourceParticleMaterialFeatures(source));
+            bool unlit = twoTexture || decal || string.Equals(source.Shader, "UnlitGeneric", StringComparison.OrdinalIgnoreCase) ||
                          string.Equals(source.Shader, "Sprite", StringComparison.OrdinalIgnoreCase);
             string shaderName = particle ? "Source/SourceParticle" :
                 water && Shader.Find("Source/Water") != null ? "Source/Water" :
@@ -400,6 +325,14 @@ namespace MdlUnityImporter
             tint.a *= Mathf.Clamp01(ParseFloat(source.Get("$alpha"), 1f));
             SetSourceColor(result, "_Color", tint, true);
             SetSourceColor(result, "_Color2", ParseColor(source.Get("$color2"), Color.white), true);
+            if (!result.HasProperty("_Color2") && !string.IsNullOrWhiteSpace(source.Get("$color2")))
+            {
+                // UnlitGeneric has one tint in Unity: Source multiplies $color and $color2 (after its gamma conversion).
+                Color second = ParseColor(source.Get("$color2"), Color.white);
+                SetSourceColor(result, "_Color", new Color(SourceLinearChannel(tint.r, true) * SourceLinearChannel(second.r, true),
+                    SourceLinearChannel(tint.g, true) * SourceLinearChannel(second.g, true),
+                    SourceLinearChannel(tint.b, true) * SourceLinearChannel(second.b, true), tint.a), false);
+            }
             SetFloatIfPresent(result, "_BlendTintByBaseAlphaEnabled", IsEnabled(source.Get("$blendtintbybasealpha")) ? 1f : 0f);
 
             // On Water the DX9 surface normal is $normalmap and $bumpmap is the UV88 DuDv flow map.
@@ -424,7 +357,8 @@ namespace MdlUnityImporter
 
             Texture2D detail = LoadTexture(context, source.Get("$detail"));
             SetTextureIfPresent(result, "_DetailTex", detail);
-            SetFloatIfPresent(result, "_DetailScale", ParseFloat(source.Get("$detailscale"), 1f));
+            Vector2 detailScale = detail != null ? DetailScale(source) : Vector2.one;
+            SetFloatIfPresent(result, "_DetailScale", detailScale.x);
             // Without a $detail texture Source skips the detail combine entirely. Leaving the factor on would
             // mod2x the base against Unity's default "gray" texture (0.21 in linear) and darken it - with
             // gman_facehirez's $detailblendfactor 1.7 the face went almost black.
@@ -505,7 +439,7 @@ namespace MdlUnityImporter
                 SetFloatIfPresent(result, "_FresnelReflection", Mathf.Clamp01(ParseFloat(source.Get("$fresnelreflection"), 1f)));
                 SetFloatIfPresent(result, "_EnvMapContrast", Mathf.Clamp01(ParseFloat(source.Get("$envmapcontrast"), 0f)));
                 SetFloatIfPresent(result, "_EnvMapSaturation", Mathf.Clamp01(ParseColor(source.Get("$envmapsaturation"), Color.white).r));
-                ApplyTextureTransform(result, "_RefractTintTexture", source.Get("$refracttinttexturetransform"));
+                ApplyTextureTransform(result, "_RefractTintTexture", source, "$refracttinttexturetransform");
                 if (water)
                 {
                     // Water reflects $reflecttexture (or $envmap) by fresnel, tinted by $reflecttint.
@@ -529,6 +463,13 @@ namespace MdlUnityImporter
             float phongExponent = Mathf.Max(1f, ParseFloat(source.Get("$phongexponent"), 24f));
             SetFloatIfPresent(result, "_PhongExponent", phongExponent);
             SetVectorIfPresent(result, "_PhongFresnelRanges", ParseVector4(source.Get("$phongfresnelranges"), new Vector4(0.5f, 1f, 5f, 0f)));
+            if (IsEnabled(source.Get("$selfillumfresnel")))
+            {
+                // skin_dx9_helper: [min max exp] -> scale 1 - min / max, bias min / max, brightness max
+                Vector4 range = ParseVector4(source.Get("$selfillumfresnelminmaxexp"), new Vector4(0f, 1f, 1f, 0f));
+                float bias = range.y != 0f ? range.x / range.y : 0f;
+                SetVectorIfPresent(result, "_SelfIllumFresnel", new Vector4(1f - bias, bias, range.z, Mathf.Max(0.0001f, range.y)));
+            }
             string phongAlbedoTint = source.Get("$phongalbedotint");
             SetFloatIfPresent(result, "_PhongAlbedoTint",
                 string.IsNullOrWhiteSpace(phongAlbedoTint) || IsEnabled(phongAlbedoTint) ? 1f : 0f);
@@ -572,22 +513,23 @@ namespace MdlUnityImporter
             SetTextureIfPresent(result, "_PhongExponentTexture", phongExponentTexture);
             SetFloatIfPresent(result, "_HasPhongExponentTexture", phongExponentTexture != null ? 1f : 0f);
 
-            ApplyTextureTransform(result, "_MainTex", source.Get("$basetexturetransform"));
-            ApplyTextureTransform(result, "_BaseTex2", source.Get("$basetexture2transform"));
-            ApplyTextureTransform(result, "_RampTex", source.Get("$ramptexturetransform"));
-            ApplyTextureTransform(result, "_SelfIllumMask", source.Get("$selfillummasktransform"));
-            ApplyTextureTransform(result, "_BumpMap", FirstValue(source.Get("$bumpmaptransform"), source.Get("$bumptransform")));
-            ApplyTextureTransform(result, "_DetailTex", FirstValue(source.Get("$detailtexturetransform"), source.Get("$detailtransform")));
-            ApplyTextureTransform(result, "_DetailNormalMap", FirstValue(source.Get("$detailnormaltransform"),
-                FirstValue(source.Get("$bumpmaptransform2"), source.Get("$bumptransform2"))));
-            ApplyTextureTransform(result, "_EnvMapMask", source.Get("$envmapmasktransform"));
-            ApplyTextureTransform(result, "_SelfIllumMask", source.Get("$selfillummasktransform"));
-            ApplyTextureTransform(result, "_EmissiveBlendTex", source.Get("$emissiveblendtexturetransform"));
-            ApplyTextureTransform(result, "_EmissiveBlendBaseTex", source.Get("$emissiveblendbasetexturetransform"));
-            ApplyTextureTransform(result, "_EmissiveBlendFlowTex", source.Get("$emissiveblendflowtexturetransform"));
-            ApplyTextureTransform(result, "_PhongExponentTexture", source.Get("$phongexponenttexturetransform"));
+            ApplyTextureTransform(result, "_MainTex", source, "$basetexturetransform");
+            ApplyTextureTransform(result, "_BaseTex2", source, "$basetexture2transform");
+            ApplyTextureTransform(result, "_Texture2", source, "$texture2transform", "$basetexture2transform");
+            ApplyTextureTransform(result, "_RampTex", source, "$ramptexturetransform");
+            ApplyTextureTransform(result, "_SelfIllumMask", source, "$selfillummasktransform");
+            ApplyTextureTransform(result, "_BumpMap", source, "$bumptransform", "$bumpmaptransform");
+            ApplyTextureTransform(result, "_DetailTex", source, detailScale, "$detailtexturetransform", "$detailtransform");
+            ApplyTextureTransform(result, "_DetailNormalMap", source, "$detailnormaltransform", "$bumptransform2", "$bumpmaptransform2");
+            ApplyTextureTransform(result, "_EnvMapMask", source, "$envmapmasktransform");
+            ApplyTextureTransform(result, "_SelfIllumMask", source, "$selfillummasktransform");
+            ApplyTextureTransform(result, "_EmissiveBlendTex", source, "$emissiveblendtexturetransform");
+            ApplyTextureTransform(result, "_EmissiveBlendBaseTex", source, "$emissiveblendbasetexturetransform");
+            ApplyTextureTransform(result, "_EmissiveBlendFlowTex", source, "$emissiveblendflowtexturetransform");
+            ApplyTextureTransform(result, "_PhongExponentTexture", source, "$phongexponenttexturetransform");
             ConfigureTextureWrap(result, "_MainTex", source);
             ConfigureTextureWrap(result, "_BaseTex2", source);
+            ConfigureTextureWrap(result, "_Texture2", source);
             ConfigureTextureWrap(result, "_RampTex", source);
             ConfigureTextureWrap(result, "_SelfIllumMask", source);
             ConfigureTextureWrap(result, "_BumpMap", source);
@@ -599,9 +541,13 @@ namespace MdlUnityImporter
             ConfigureTextureWrap(result, "_EmissiveBlendBaseTex", source);
             ConfigureTextureWrap(result, "_EmissiveBlendFlowTex", source);
             ConfigureTextureWrap(result, "_PhongExponentTexture", source);
+            // Without a transform of their own, the glow mask and the shine map sit exactly on the base texture.
+            SetFloatIfPresent(result, "_MasksFollowBase", string.IsNullOrWhiteSpace(source.Get("$selfillummasktransform")) &&
+                string.IsNullOrWhiteSpace(source.Get("$phongexponenttexturetransform")) ? 1f : 0f);
             ConfigureSourceBlend(result, source);
-            ApplyTextureScrollProxies(result, source);
+            if (unlit) ConfigureUnlit(context, result, source, twoTexture, decal);
             ApplyAnimatedTextureProxies(context, result, source);
+            ApplyStillFrames(result, source);
             if (!particle && !refract && !unlit && SourceSfmImportOptions.AccurateShading)
                 ApplySfmAccurateShading(context, result, source, phongExponentTexture != null);
             if (unlit && SourceSfmImportOptions.UnlitFogDepth && result.HasProperty("_Mode"))
@@ -667,6 +613,8 @@ namespace MdlUnityImporter
                 !string.IsNullOrWhiteSpace(source.Get("$lightwarptexture")) ||
                 IsEnabled(source.Get("$basemapalphaphongmask")));
             SetFloatIfPresent(material, "_SourceSkinPath", skinPath ? 1f : 0f);
+            // SFM gives these materials ambient occlusion ($ambientocclusion is 1 there unless the VMT says otherwise).
+            SetFloatIfPresent(material, "_SFMStencil", skinPath && ParseFloat(source.Get("$ambientocclusion"), 1f) >= 0.25f ? 128f : 0f);
             if (skinPath)
                 SetSourceColor(material, "_EnvMapTint", ParseColor(source.Get("$envmaptint"), Color.white), false);
             else if (phong)
@@ -698,35 +646,50 @@ namespace MdlUnityImporter
             return false;
         }
 
-        private static void ApplyTextureScrollProxies(Material material, SourceVmtData source)
+        /// <summary>What UnlitGeneric / UnlitTwoTexture / the decal shaders have beyond a plain texture.</summary>
+        private static void ConfigureUnlit(AssetImportContext context, Material material, SourceVmtData source, bool twoTexture, bool decal)
         {
-            if (material == null || source == null) return;
-            foreach (SourceVmtProxy proxy in source.Proxies)
+            SetFloatIfPresent(material, "_SourceSelfIllum", 1f);
+            if (twoTexture)
             {
-                if (!string.Equals(proxy.Name, "TextureScroll", StringComparison.OrdinalIgnoreCase)) continue;
-                string target = proxy.Get("texturescrollvar").Trim().TrimStart('$').ToLowerInvariant();
-                string property = null;
-                switch (target)
-                {
-                    case "basetexturetransform": property = "_BaseScrollVector"; break;
-                    case "detailtexturetransform":
-                    case "detailtransform": property = "_DetailScrollVector"; break;
-                    case "bumptransform":
-                    case "bumpmaptransform": property = "_BumpScrollVector"; break;
-                    case "bumptransform2":
-                    case "bumpmaptransform2": property = "_DetailNormalScrollVector"; break;
-                    case "refracttinttexturetransform":
-                    case "refracttinttransform": property = "_RefractTintScrollVector"; break;
-                    case "emissiveblendtexturetransform": property = "_EmissiveBlendTextureScrollVector"; break;
-                }
-                if (string.IsNullOrEmpty(property) || !material.HasProperty(property)) continue;
+                Texture2D second = LoadTexture(context, FirstValue(source.Get("$texture2"), source.Get("$basetexture2")));
+                SetTextureIfPresent(material, "_Texture2", second);
+                SetFloatIfPresent(material, "_HasTexture2", second != null ? 1f : 0f);
+            }
+            if (IsEnabled(source.Get("$ignorez"))) SetFloatIfPresent(material, "_ZTest", (float)CompareFunction.Always);
+            if (!decal) return;
+            // DecalModulate and $mod2x: grey leaves what is behind alone, darker darkens, brighter brightens. Plain Modulate multiplies.
+            bool twice = IsEnabled(source.Get("$mod2x")) || !string.Equals(source.Shader, "Modulate", StringComparison.OrdinalIgnoreCase);
+            SetFloatIfPresent(material, "_DecalBlend", twice ? 2f : 1f);
+            SetFloatIfPresent(material, "_Mode", 2f);
+            SetFloatIfPresent(material, "_SrcBlend", (float)BlendMode.DstColor);
+            SetFloatIfPresent(material, "_DstBlend", twice ? (float)BlendMode.SrcColor : (float)BlendMode.Zero);
+            SetFloatIfPresent(material, "_ZWrite", 0f);
+            SetFloatIfPresent(material, "_SFMFogReceive", 0f); // it only changes what is behind it, which already has fog
+            material.renderQueue = (int)RenderQueue.AlphaTest + 40;
+            material.SetOverrideTag("RenderType", "Transparent");
+        }
 
-                float rate = ParseFloat(proxy.Get("texturescrollrate"), 0f);
-                float angle = ParseFloat(proxy.Get("texturescrollangle"), 0f) * Mathf.Deg2Rad;
-                float scale = ParseFloat(proxy.Get("texturescale"), 1f);
-                Vector2 velocity = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * rate * scale;
-                Vector4 previous = material.GetVector(property);
-                material.SetVector(property, new Vector4(previous.x + velocity.x, previous.y + velocity.y, 0f, 0f));
+        private static readonly string[,] FrameTextures =
+        {
+            { "_MainTex", "_BaseAnimation" }, { "_BumpMap", "_BumpAnimation" }, { "_DetailTex", "_DetailAnimation" }, { "_DetailNormalMap", "_DetailNormalAnimation" },
+            { "_SelfIllumMask", "_SelfIllumAnimation" }, { "_EmissiveBlendTex", "_EmissiveBlendAnimation" }, { "_Texture2", "_Texture2Animation" },
+            { "_RefractTintTexture", "_RefractTintAnimation" }, { "_DuDvMap", "_DuDvAnimation" }
+        };
+
+        /// <summary>A texture with several frames shows one of them ($frame), not the whole sheet, when nothing plays it.</summary>
+        private static void ApplyStillFrames(Material material, SourceVmtData source)
+        {
+            for (int i = 0; i < FrameTextures.GetLength(0); i++)
+            {
+                string texture = FrameTextures[i, 0], animation = FrameTextures[i, 1];
+                if (!material.HasProperty(texture) || !material.HasProperty(animation) || material.GetTexture(texture) == null) continue;
+                if (material.GetVector(animation).x > 1.5f) continue; // plays already
+                SourceVmtAtlasMetadata atlas = ReadAtlasMetadata(material.GetTexture(texture));
+                if (atlas == null || atlas.frames < 2) continue;
+                material.SetVector(animation, new Vector4(atlas.frames, atlas.columns, atlas.rows, 0f));
+                SetFloatIfPresent(material, "_FlipbookEnabled", 1f);
+                if (texture == "_MainTex") SetFloatIfPresent(material, "_BaseAnimationStartFrame", Mathf.Clamp(Mathf.Floor(ParseFloat(source.Get("$frame"), 0f)), 0f, atlas.frames - 1));
             }
         }
 
@@ -806,6 +769,8 @@ namespace MdlUnityImporter
                 }
             }
 
+            // Only a VTF with several frames carries frame data. Its header says so; loading everything in it is slow.
+            if (!HasSeveralFrames(texturePath)) return null;
             UnityEngine.Object[] subAssets = AssetDatabase.LoadAllAssetsAtPath(texturePath);
             for (int i = 0; i < subAssets.Length; i++)
             {
@@ -815,6 +780,20 @@ namespace MdlUnityImporter
                 if (metadata != null) return metadata;
             }
             return null;
+        }
+
+        private static bool HasSeveralFrames(string texturePath)
+        {
+            if (!texturePath.EndsWith(".vtf", StringComparison.OrdinalIgnoreCase)) return false;
+            try
+            {
+                using (FileStream file = File.OpenRead(Path.GetFullPath(Path.Combine(Application.dataPath, "..", texturePath))))
+                {
+                    byte[] header = new byte[26];
+                    return file.Read(header, 0, 26) == 26 && BitConverter.ToUInt16(header, 24) > 1;
+                }
+            }
+            catch (IOException) { return true; }
         }
 
         private static SourceVmtAtlasMetadata ParseAtlasMetadata(string json)
@@ -1219,47 +1198,67 @@ namespace MdlUnityImporter
         string result = value.Trim().Trim('"').Replace('\\', '/');
         while (result.StartsWith("/", StringComparison.Ordinal)) result = result.Substring(1);
         if (result.StartsWith("materials/", StringComparison.OrdinalIgnoreCase)) result = result.Substring(10);
-        if (result.EndsWith(".vtf", StringComparison.OrdinalIgnoreCase)) result = result.Substring(0, result.Length - 4);
+        result = SourceMaterialImportUtility.StripTextureExtension(result);
         string normalized = result;
         while (normalized.Contains("//")) normalized = normalized.Replace("//", "/");
         return normalized.TrimStart('/');
     }
 
-    private static void ApplyTextureTransform(Material material, string property, string transform)
+        private static Vector2 DetailScale(SourceVmtData source)
         {
-            if (material == null || !material.HasProperty(property) || string.IsNullOrWhiteSpace(transform))
-                return;
+            string text = source.Get("$detailscale");
+            if (string.IsNullOrWhiteSpace(text)) return new Vector2(4f, 4f); // Source's default
+            Vector4 pair = ParseVector2(text, Vector2.zero);
+            if (pair.x != 0f && pair.y != 0f) return new Vector2(pair.x, pair.y);
+            float one = ParseFloat(text.Trim().Trim('[', ']', ' '), 4f);
+            if (one == 0f) one = 1f;
+            return new Vector2(one, one);
+        }
 
-            float scaleX = 1f, scaleY = 1f, rotate = 0f, translateX = 0f, translateY = 0f, centerX = 0.5f, centerY = 0.5f;
-            string[] tokens = transform.Trim().Trim('"').Split(new[] { ' ', '\t', '\r', '\n', '[', ']' }, StringSplitOptions.RemoveEmptyEntries);
+        private static void ApplyTextureTransform(Material material, string property, SourceVmtData source, params string[] names)
+        {
+            ApplyTextureTransform(material, property, source, Vector2.zero, names);
+        }
 
-            for (int i = 0; i + 1 < tokens.Length; i++)
+        /// <summary>
+        /// Source texture transform -> Unity tiling, offset and rotation. Source counts V from the top, Unity from the bottom,
+        /// so movement and rotation turn the other way. tiling: $detailscale, which the shader applies after the transform.
+        /// </summary>
+        private static void ApplyTextureTransform(Material material, string property, SourceVmtData source, Vector2 tiling, params string[] names)
+        {
+            if (material == null || !material.HasProperty(property)) return;
+            SourceVmtTransform transform = SourceVmtTransform.Identity;
+            bool found = false;
+            for (int i = 0; i < names.Length && !found; i++)
             {
-                string key = tokens[i].Trim('"').ToLowerInvariant();
-                if (key == "scale") { scaleX = ParseFloat(tokens[++i], scaleX); if (i + 1 < tokens.Length) scaleY = ParseFloat(tokens[++i], scaleY); }
-                else if (key == "rotate") rotate = ParseFloat(tokens[++i], rotate);
-                else if (key == "translate") { translateX = ParseFloat(tokens[++i], translateX); if (i + 1 < tokens.Length) translateY = ParseFloat(tokens[++i], translateY); }
-                else if (key == "center") { centerX = ParseFloat(tokens[++i], centerX); if (i + 1 < tokens.Length) centerY = ParseFloat(tokens[++i], centerY); }
+                found = source.Transforms.TryGetValue(names[i], out transform);
+                if (found || string.IsNullOrWhiteSpace(source.Get(names[i]))) continue;
+                transform = SourceVmtTransform.Parse(source.Get(names[i]));
+                found = true;
             }
+            bool tiled = tiling.x != 0f && tiling.y != 0f;
+            if (!found && !tiled) return;
+            if (!found) transform = SourceVmtTransform.Identity;
+            if (tiled) transform = transform.Tiled(tiling.x, tiling.y);
 
-            // Unity's offset/scale can represent the non-rotating portion of Source transforms.
-            material.SetTextureScale(property, new Vector2(scaleX, scaleY));
-            material.SetTextureOffset(property, new Vector2(translateX + centerX - centerX * scaleX,
-                                                             translateY + centerY - centerY * scaleY));
-            if (Mathf.Abs(rotate) > 0.01f)
+            Vector3 u, v;
+            transform.ToUnity(out u, out v);
+            if (tiled) { u /= tiling.x; v /= tiling.x; } // the shader multiplies by _DetailScale again
+            // u, v = rotate(uv * scale + offset - 0.5) + 0.5
+            float degrees = 0f;
+            Vector2 scale = new Vector2(u.x, v.y), offset = new Vector2(u.z, v.z);
+            if (Mathf.Abs(u.y) > 1e-5f || Mathf.Abs(v.x) > 1e-5f)
             {
-                string rotationProperty = "_SourceTextureRotation";
-                if (property == "_BumpMap") rotationProperty = "_BumpMapRotation";
-                else if (property == "_DetailTex") rotationProperty = "_DetailTexRotation";
-                else if (property == "_DetailNormalMap") rotationProperty = "_DetailNormalMapRotation";
-                else if (property == "_EnvMapMask") rotationProperty = "_EnvMapMaskRotation";
-                else if (property == "_SelfIllumMask") rotationProperty = "_SelfIllumMaskRotation";
-                else if (property == "_EmissiveBlendTex") rotationProperty = "_EmissiveBlendTexRotation";
-                else if (property == "_EmissiveBlendBaseTex") rotationProperty = "_EmissiveBlendBaseTexRotation";
-                else if (property == "_EmissiveBlendFlowTex") rotationProperty = "_EmissiveBlendFlowTexRotation";
-                else if (property == "_PhongExponentTexture") rotationProperty = "_PhongExponentTextureRotation";
-                if (material.HasProperty(rotationProperty)) material.SetFloat(rotationProperty, rotate);
+                float angle = Mathf.Atan2(v.x, u.x), s = Mathf.Sin(angle), c = Mathf.Cos(angle);
+                scale = new Vector2(new Vector2(u.x, v.x).magnitude, -s * u.y + c * v.y);
+                Vector2 moved = new Vector2(u.z - 0.5f, v.z - 0.5f);
+                offset = new Vector2(c * moved.x + s * moved.y + 0.5f, -s * moved.x + c * moved.y + 0.5f);
+                degrees = angle * Mathf.Rad2Deg;
             }
+            material.SetTextureScale(property, scale);
+            material.SetTextureOffset(property, offset);
+            string rotationProperty = property == "_MainTex" || property == "_RefractTintTexture" ? "_SourceTextureRotation" : property + "Rotation";
+            if (Mathf.Abs(degrees) > 0.01f && material.HasProperty(rotationProperty)) material.SetFloat(rotationProperty, degrees);
         }
 
         private static void ConfigureTextureWrap(Material material, string property, SourceVmtData source)
@@ -1304,6 +1303,8 @@ namespace MdlUnityImporter
             if (string.IsNullOrEmpty(path)) return null;
             string full = Path.GetFullPath(path);
             if (File.Exists(full)) return full;
+            // Windows ignores case by itself. Listing every folder for every guess made one material take a second.
+            if (Path.DirectorySeparatorChar == '\\') return null;
 
             string root = Path.GetPathRoot(full);
             if (string.IsNullOrEmpty(root)) return null;
@@ -1440,6 +1441,8 @@ namespace MdlUnityImporter
     {
         public string Shader;
         public readonly List<SourceVmtProxy> Proxies = new List<SourceVmtProxy>();
+        /// <summary>Texture transforms worked out by proxies (they win over the VMT's own text).</summary>
+        public readonly Dictionary<string, SourceVmtTransform> Transforms = new Dictionary<string, SourceVmtTransform>(StringComparer.OrdinalIgnoreCase);
 
         private readonly Dictionary<string, string> values =
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -1475,6 +1478,8 @@ namespace MdlUnityImporter
         {
             if (other == null) return;
             Shader = other.Shader;
+            Transforms.Clear();
+            foreach (KeyValuePair<string, SourceVmtTransform> pair in other.Transforms) Transforms[pair.Key] = pair.Value;
             values.Clear();
             nestedValues.Clear();
             allValues.Clear();
@@ -1495,14 +1500,9 @@ namespace MdlUnityImporter
             foreach (KeyValuePair<string, string> pair in overlay.values) values[pair.Key] = pair.Value;
             foreach (KeyValuePair<string, string> pair in overlay.nestedValues) nestedValues[pair.Key] = pair.Value;
             foreach (KeyValuePair<string, string> pair in overlay.allValues) allValues[pair.Key] = pair.Value;
-            for (int i = 0; i < overlay.Proxies.Count; i++)
-            {
-                SourceVmtProxy replacement = overlay.Proxies[i];
-                for (int j = Proxies.Count - 1; j >= 0; j--)
-                    if (string.Equals(Proxies[j].Name, replacement.Name, StringComparison.OrdinalIgnoreCase))
-                        Proxies.RemoveAt(j);
-                Proxies.Add(replacement);
-            }
+            // A patch replaces the parent's proxies of the same kind, but keeps all of its own (two scrolls are two scrolls).
+            Proxies.RemoveAll(old => overlay.Proxies.Exists(added => string.Equals(old.Name, added.Name, StringComparison.OrdinalIgnoreCase)));
+            Proxies.AddRange(overlay.Proxies);
         }
 
         public static SourceVmtData Parse(string text)

@@ -76,6 +76,13 @@ Shader "Source/EyeRefract"
         Tags { "Queue"="Geometry" "RenderType"="Opaque" }
         LOD 400
         Cull Back
+        // SFM darkens eyes with ambient occlusion (see SFM_ScreenAO: bit 128).
+        Stencil
+        {
+            Ref 128
+            WriteMask 224
+            Pass Replace
+        }
 
         CGPROGRAM
         // EyeVertex feeds the baked eye data. The bind-pose eye frame (UV1-4) is carried through skinning with

@@ -54,7 +54,10 @@ namespace MdlUnityImporter
             Restore();
         }
 
-        private void OnValidate()
+        private void OnValidate() { Refresh(); }
+
+        /// <summary>Applies changed values straight away.</summary>
+        public void Refresh()
         {
             if (isActiveAndEnabled && applied)
             {

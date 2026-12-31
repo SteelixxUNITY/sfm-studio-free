@@ -6,7 +6,7 @@
 #define SFM_FOG_INCLUDED
 
 float4 _SFMFogColor;    // rgb = fog colour, a = colour alpha
-float4 _SFMFogLinear;   // x = start, y = end, z = max density, w = 1 while a fog link is active
+float4 _SFMFogLinear;   // x = start, y = end, z = max density, w = 1 while a fog link is active (2 = SFM curve)
 float4 _SFMFogHeight;   // x = height density, y = base height, z = falloff
 float4 _SFMFogSunDir;   // xyz = light travel direction, w = glow tightness
 float4 _SFMFogSunColor; // rgb = glow colour * intensity, a = fog strength
@@ -27,7 +27,14 @@ half4 SFMFogAt(float3 worldPos)
     float opticalDepth = abs(k) < 1e-3 ? base * rayLength : base * rayLength * (1.0 - exp(-k)) / k;
 
     // Source-style linear fog
-    float lin = saturate((rayLength - _SFMFogLinear.x) / max(_SFMFogLinear.y - _SFMFogLinear.x, 0.01)) * _SFMFogLinear.z;
+    float lin;
+    if (_SFMFogLinear.w > 1.5)
+    {
+        float viewDepth = -mul(UNITY_MATRIX_V, float4(worldPos, 1.0)).z;
+        lin = min(saturate((viewDepth - _SFMFogLinear.x) / max(_SFMFogLinear.y - _SFMFogLinear.x, 0.01)), _SFMFogLinear.z);
+        lin *= lin;
+    }
+    else lin = saturate((rayLength - _SFMFogLinear.x) / max(_SFMFogLinear.y - _SFMFogLinear.x, 0.01)) * _SFMFogLinear.z;
 
     float amount = 1.0 - exp(-opticalDepth) * (1.0 - lin);
     float3 sunDir = normalize(-_SFMFogSunDir.xyz + float3(0.0, 1e-5, 0.0));

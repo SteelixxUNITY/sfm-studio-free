@@ -21,7 +21,7 @@ namespace MdlUnityImporter
     /// Unity-native importer for Source 1 StudioMDL versions 44-49, VVD v4 and VTX v7 where compatible.
     /// The imported asset is a GameObject hierarchy with meshes, skinning and bodygroup variants.
     /// </summary>
-    [ScriptedImporter(18, "mdl")] // 18: rest pose by default (poseFromFirstSequence); 17: eye bind frames in UV5-7 (skin-aware EyeRefract); 16: per-file VTX layout detection (27 vs 35-byte strips); 15: poseToBone bind poses + sorted weights
+    [ScriptedImporter(19, "mdl")] // 19: models never vanish far away or up close (last LOD always drawn, roomier skinned bounds); 18: rest pose by default (poseFromFirstSequence); 17: eye bind frames in UV5-7 (skin-aware EyeRefract); 16: per-file VTX layout detection (27 vs 35-byte strips); 15: poseToBone bind poses + sorted weights
     public sealed class SourceMdlScriptedImporter : ScriptedImporter
     {
         [Header("Import Quality")]
@@ -141,6 +141,11 @@ namespace MdlUnityImporter
                                 skinned.sharedMaterials = ResolveMaterials(built.MaterialIndices, materials);
                                 skinned.bones = bones;
                                 skinned.rootBone = rootBone;
+                                // Posed arms and big flexes reach outside the rest-pose box; too tight a box makes the
+                                // model disappear while part of it is still on screen.
+                                Bounds roomy = built.Mesh.bounds;
+                                roomy.extents = roomy.extents * 1.5f + Vector3.one * roomy.extents.magnitude * 0.25f;
+                                built.Mesh.bounds = roomy;
                                 if (bones.Length > 0)
                                     built.Mesh.bindposes = CreateBindPoses(bones, model.Bones, lodObject.transform, scale);
                                 if (built.Mesh.blendShapeCount > 0)
@@ -180,8 +185,9 @@ namespace MdlUnityImporter
                             LOD[] lods = new LOD[lodRenderers.Count];
                             for (int lodIndex = 0; lodIndex < lods.Length; lodIndex++)
                             {
+                                // The last LOD stays however small the model gets: Source models do not vanish in the distance.
                                 float height = lodIndex == lods.Length - 1
-                                    ? 0.01f
+                                    ? 0f
                                     : Mathf.Clamp01(0.60f / Mathf.Pow(2f, lodIndex));
                                 lods[lodIndex] = new LOD(height, new Renderer[] { lodRenderers[lodIndex] });
                             }

@@ -354,8 +354,35 @@ namespace SourceVMTUnity2022.Editor
             EndSection();
         }
 
+        /// <summary>The movement a VMT's proxies made (pulsing, turning, flicker...): on / off, speed and what it moves.</summary>
+        private void DrawVmtMotion()
+        {
+            Material[] materials = GetMaterials();
+            if (materials.Length == 0 || !materials[0].HasProperty("_ProxyTex") || materials[0].GetTexture("_ProxyTex") == null) return;
+            BeginSection("VMT ANIMATION", "Movement from this material's SFM proxies", "_ProxyOn");
+            DrawFlag("_ProxyOn", "Play it");
+            DrawRawFloat("_ProxySpeed", "Speed", 0f, 4f);
+            Vector4 a = materials[0].GetVector("_ProxyUseA"), b = materials[0].GetVector("_ProxyUseB"), c = materials[0].GetVector("_ProxyUseC");
+            List<string> what = new List<string>();
+            if (a.x > 0.5f) what.Add("base texture position");
+            if (a.y > 0.5f) what.Add("normal map position");
+            if (a.z > 0.5f) what.Add("detail position");
+            if (a.w > 0.5f) what.Add("second texture position");
+            if (b.x > 0.5f) what.Add("tint and transparency");
+            if (b.y > 0.5f) what.Add("second tint, detail blend");
+            if (b.z > 0.5f) what.Add("glow color");
+            if (b.w > 0.5f) what.Add("reflection tint, phong boost");
+            if (c.x > 0.5f) what.Add("emissive blend");
+            if (c.y > 0.5f) what.Add("texture frame");
+            if (c.z > 0.5f) what.Add("refraction");
+            EditorGUILayout.LabelField("Moves: " + string.Join(", ", what.ToArray()) + ". While it plays, those settings are ignored here. Repeats every " +
+                materials[0].GetFloat("_ProxyPeriod").ToString("0.##") + " s.", EditorStyles.wordWrappedMiniLabel);
+            EndSection();
+        }
+
         private void DrawAnimationTab()
         {
+            DrawVmtMotion();
             BeginSection("FLIPBOOK PLAYBACK", "Animate the base texture using a frame grid", "_FlipbookEnabled");
             DrawFlag("_FlipbookEnabled", "Enable flipbook animation");
             DrawFlag("_FlipbookSmooth", "Smooth (blend between frames)");
@@ -633,6 +660,7 @@ namespace SourceVMTUnity2022.Editor
             switch (tab)
             {
                 case 0:
+                    DrawVmtMotion();
                     BeginSection("BASE SURFACE", "Unlit texture color and tint");
                     DrawTexture("_MainTex", "Base texture");
                     DrawProperty("_Color", "Base tint");
@@ -684,7 +712,20 @@ namespace SourceVMTUnity2022.Editor
                 default:
                     BeginSection("TEXTURE TRANSFORM", "Unity tiling and offset controls");
                     DrawTextureTransform("_MainTex", "Base texture");
+                    DrawProperty("_BaseScrollVector", "Base texture scroll speed");
                     DrawTextureTransform("_SelfIllumMask", "Glow mask");
+                    EndSection();
+                    BeginSection("DETAIL LAYER", "$detail of the VMT");
+                    DrawTexture("_DetailTex", "Detail texture");
+                    DrawProperty("_DetailScale", "Tiling");
+                    DrawProperty("_DetailBlendFactor", "Blend amount");
+                    DrawProperty("_DetailBlendMode", "Blend mode");
+                    DrawProperty("_DetailScrollVector", "Scroll speed");
+                    EndSection();
+                    BeginSection("SECOND TEXTURE", "Multiplied over the base (UnlitTwoTexture)", "_HasTexture2");
+                    DrawFlag("_HasTexture2", "Use a second texture");
+                    DrawTexture("_Texture2", "Second texture");
+                    DrawProperty("_Texture2ScrollVector", "Scroll speed");
                     EndSection();
                     BeginSection("RENDER STATE", "These values are normally managed by Blend Mode");
                     DrawReadOnlyState("Source blend", "_SrcBlend");
@@ -1073,7 +1114,8 @@ namespace SourceVMTUnity2022.Editor
         {
             Material[] materials = GetMaterials();
             if (materials.Length == 0 || !materials[0].HasProperty("_SFMStencil")) return;
-            float stored = materials[0].GetFloat("_SFMStencil");
+            float stored = materials[0].GetFloat("_SFMStencil"), sfmMark = stored >= 128f ? 128f : 0f; // bit 128: SFM itself gives it AO
+            stored -= sfmMark;
             int value = stored >= 64f ? 2 : stored >= 16f ? 1 : 0;
 
             EditorGUI.showMixedValue = HasMixedFloat(materials, "_SFMStencil");
@@ -1084,7 +1126,7 @@ namespace SourceVMTUnity2022.Editor
             EditorGUI.showMixedValue = false;
 
             if (changed)
-                SetFloatOnMaterials(materials, "_SFMStencil", next == 2 ? 96f : next == 1 ? 32f : 0f, "Change SFM Fog / AO mode");
+                SetFloatOnMaterials(materials, "_SFMStencil", sfmMark + (next == 2 ? 96f : next == 1 ? 32f : 0f), "Change SFM Fog / AO mode");
         }
 
         private void DrawRawEnum(string propertyName, string label, string[] names)

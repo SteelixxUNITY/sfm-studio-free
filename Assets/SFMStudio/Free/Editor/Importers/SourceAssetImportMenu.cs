@@ -159,7 +159,7 @@ namespace MdlUnityImporter
             "$phongalbedotinttexture", "$blendmodulatetexture", "$dudvmap",
             "$tintmasktexture", "$refracttinttexture", "$emissiveblendtexture", "$emissiveblendbasetexture",
             "$emissiveblendflowtexture", "$rimmask", "$spectexture", "$wrinkle",
-            "$basetexture3", "$basetexture4"
+            "$basetexture3", "$basetexture4", "$texture2"
         };
 
         /// <summary>
@@ -635,9 +635,24 @@ namespace MdlUnityImporter
             if (!string.IsNullOrEmpty(stamp))
             {
                 existing.SetOverrideTag(GeneratedTag, "");
-                string now = Fingerprint(existing);
+                // Unity adds or drops the keyword of a [Toggle] property on its own when a material is saved and loaded;
+                // that is not an edit, so the fingerprint may match with or without it.
+                List<string> without = new List<string>(existing.shaderKeywords);
+                without.Remove(ToggleKeyword);
+                List<string> with = new List<string>(without) { ToggleKeyword };
+                bool same = string.Equals(stamp, Fingerprint(existing, without.ToArray()), StringComparison.Ordinal) ||
+                            string.Equals(stamp, Fingerprint(existing, with.ToArray()), StringComparison.Ordinal);
+                HashSet<string> newer;
+                if (!NewerProperties.TryGetValue(existing.shader.name, out newer) || !AtDefaults(existing, newer)) newer = null;
+                // (Textures that SFM Studio itself filled in later are not edits either: see FillMissingTextures.)
+                for (int pass = 1; pass < 4 && !same; pass++)
+                {
+                    HashSet<string> skip = (pass & 1) != 0 ? newer : null;
+                    same = string.Equals(stamp, Fingerprint(existing, without.ToArray(), skip, (pass & 2) != 0), StringComparison.Ordinal) ||
+                           string.Equals(stamp, Fingerprint(existing, with.ToArray(), skip, (pass & 2) != 0), StringComparison.Ordinal);
+                }
                 existing.SetOverrideTag(GeneratedTag, stamp);
-                return string.Equals(stamp, now, StringComparison.Ordinal);
+                return same;
             }
             if (imported == null || imported.shader == null || imported.shader == existing.shader) return false;
             if (!IsGeneratedSourceShader(existing.shader.name)) return false;
@@ -650,11 +665,52 @@ namespace MdlUnityImporter
             return true;
         }
 
+        private const string ToggleKeyword = "_EMISSIVEBLENDSOURCEFLOW_ON";
+
+        private static readonly string[] MotionProperties =
+            { "_MasksFollowBase", "_ProxyOn", "_ProxyPeriod", "_ProxySpeed", "_ProxyTex", "_ProxyUseA", "_ProxyUseB", "_ProxyUseC" };
+
+        /// <summary>
+        /// Settings the shaders got after materials were already being stamped. An older stamp does not know them, so they
+        /// must not make an untouched material look edited - or updates would never reach it. Add new shader properties here.
+        /// </summary>
+        private static readonly Dictionary<string, HashSet<string>> NewerProperties = new Dictionary<string, HashSet<string>>
+        {
+            { "Source/SourceGeneric", new HashSet<string>(MotionProperties) { "_SelfIllumFresnel" } },
+            { "Source/SourceRefract", new HashSet<string>(MotionProperties) },
+            { "Source/UnlitGeneric", new HashSet<string>(MotionProperties) { "_BaseScrollVector", "_DecalBlend", "_DetailAnimation", "_DetailBlendFactor",
+                "_DetailBlendMode", "_DetailScale", "_DetailScrollVector", "_DetailTex", "_DetailTexIsLinear", "_DetailTexRotation", "_EnvCube", "_EnvMapEnabled",
+                "_EnvMapTint", "_HasEnvCube", "_HasTexture2", "_SourceSelfIllum", "_SourceTextureRotation", "_Texture2", "_Texture2Animation",
+                "_Texture2Rotation", "_Texture2ScrollVector", "_ZTest" } }
+        };
+
+        private static bool AtDefaults(Material material, HashSet<string> names)
+        {
+            Shader shader = material.shader;
+            foreach (string name in names)
+            {
+                int index = shader.FindPropertyIndex(name);
+                if (index < 0) continue;
+                switch (shader.GetPropertyType(index))
+                {
+                    case UnityEngine.Rendering.ShaderPropertyType.Texture: if (material.GetTexture(name) != null) return false; break;
+                    case UnityEngine.Rendering.ShaderPropertyType.Color:
+                    case UnityEngine.Rendering.ShaderPropertyType.Vector: if ((material.GetVector(name) - shader.GetPropertyDefaultVectorValue(index)).sqrMagnitude > 1e-6f) return false; break;
+                    default: if (Mathf.Abs(material.GetFloat(name) - shader.GetPropertyDefaultFloatValue(index)) > 1e-4f) return false; break;
+                }
+            }
+            return true;
+        }
+
         private static string Fingerprint(Material material)
+        {
+            return Fingerprint(material, material.shaderKeywords);
+        }
+
+        private static string Fingerprint(Material material, string[] keywords, HashSet<string> skip = null, bool ignoreFilled = false)
         {
             System.Text.StringBuilder text = new System.Text.StringBuilder();
             text.Append(material.shader != null ? material.shader.name : "").Append('|').Append(material.renderQueue).Append('|');
-            string[] keywords = material.shaderKeywords;
             Array.Sort(keywords, StringComparer.Ordinal);
             text.Append(string.Join(",", keywords)).Append('|');
             Shader shader = material.shader;
@@ -662,6 +718,7 @@ namespace MdlUnityImporter
             for (int i = 0; i < count; i++)
             {
                 string name = shader.GetPropertyName(i);
+                if (skip != null && skip.Contains(name)) continue;
                 text.Append(name).Append('=');
                 switch (shader.GetPropertyType(i))
                 {
@@ -675,6 +732,16 @@ namespace MdlUnityImporter
                         break;
                     case UnityEngine.Rendering.ShaderPropertyType.Texture:
                         Texture t = material.GetTexture(name);
+                        // a texture whose "_Has..." switch is off was filled in after the stamp was made
+                        if (ignoreFilled && material.HasProperty("_Has" + name.Substring(1)) && material.GetFloat("_Has" + name.Substring(1)) < 0.5f) t = null;
+                        // ...and one that was a raw VTF then has been swapped for its converted copy (IsConvertedCopy)
+                        if (ignoreFilled && t != null)
+                        {
+                            string converted = AssetDatabase.GetAssetPath(t);
+                            Texture raw = converted.EndsWith(".png", StringComparison.OrdinalIgnoreCase)
+                                ? AssetDatabase.LoadAssetAtPath<Texture>(Path.ChangeExtension(converted, ".vtf")) : null;
+                            if (raw != null) t = raw;
+                        }
                         string guid; long local;
                         text.Append(t != null && AssetDatabase.TryGetGUIDAndLocalFileIdentifier(t, out guid, out local) ? guid + ":" + local : (t != null ? t.name : ""));
                         Vector2 o = material.GetTextureOffset(name), sc = material.GetTextureScale(name);
@@ -703,16 +770,27 @@ namespace MdlUnityImporter
         /// Repairs an editable material whose textures did not resolve when it was made (it showed white): only
         /// EMPTY texture slots are filled from the VMT import, so hand-made edits are never overwritten.
         /// </summary>
+        /// <summary>The raw VTF of a normal map / mask that now also exists as a properly converted texture next to it.</summary>
+        private static bool IsConvertedCopy(Texture current, Texture converted)
+        {
+            string from = AssetDatabase.GetAssetPath(current), to = AssetDatabase.GetAssetPath(converted);
+            return from.EndsWith(".vtf", StringComparison.OrdinalIgnoreCase) && !to.EndsWith(".vtf", StringComparison.OrdinalIgnoreCase) &&
+                   string.Equals(Path.ChangeExtension(from, null), Path.ChangeExtension(to, null), StringComparison.OrdinalIgnoreCase);
+        }
+
         private static void FillMissingTextures(Material existing, Material imported)
         {
             if (existing == null || imported == null || existing.shader != imported.shader) return;
             bool changed = false;
             foreach (string property in imported.GetTexturePropertyNames())
             {
-                if (!existing.HasProperty(property) || !SourceMissing.IsMissing(existing.GetTexture(property))) continue;
+                if (!existing.HasProperty(property)) continue;
                 Texture texture = imported.GetTexture(property);
                 if (texture == null || texture == existing.GetTexture(property)) continue;
+                if (!SourceMissing.IsMissing(existing.GetTexture(property)) && !IsConvertedCopy(existing.GetTexture(property), texture)) continue;
                 existing.SetTexture(property, texture);
+                string flag = "_Has" + property.Substring(1); // _PhongMaskTex -> _HasPhongMaskTex
+                if (existing.HasProperty(flag) && imported.HasProperty(flag)) existing.SetFloat(flag, Mathf.Max(1f, imported.GetFloat(flag)));
                 changed = true;
             }
             if (changed) EditorUtility.SetDirty(existing);
@@ -828,6 +906,12 @@ namespace MdlUnityImporter
                 importer.SaveAndReimport();
                 return;
             }
+            if (ApplyTextureSettings(importer, assetPath, usage)) importer.SaveAndReimport();
+        }
+
+        /// <summary>Sets a converted texture up as normal map / data / colour. Returns false when it already was.</summary>
+        internal static bool ApplyTextureSettings(TextureImporter importer, string assetPath, SourceTextureUsage usage)
+        {
             TextureImporterType textureType = usage == SourceTextureUsage.Normal ? TextureImporterType.NormalMap : TextureImporterType.Default;
             bool srgb = usage == SourceTextureUsage.Color;
             const int terrainAnisotropicLevel = 8;
@@ -835,13 +919,27 @@ namespace MdlUnityImporter
             bool animatedAtlas = File.Exists(absoluteSidecar);
             bool mipmapsEnabled = !animatedAtlas;
             if (importer.textureType == textureType && importer.sRGBTexture == srgb && importer.mipmapEnabled == mipmapsEnabled &&
-                importer.filterMode == FilterMode.Trilinear && importer.anisoLevel == terrainAnisotropicLevel) return;
+                importer.filterMode == FilterMode.Trilinear && importer.anisoLevel == terrainAnisotropicLevel) return false;
             importer.textureType = textureType;
             importer.sRGBTexture = srgb;
             importer.mipmapEnabled = mipmapsEnabled;
             importer.filterMode = FilterMode.Trilinear;
             importer.anisoLevel = terrainAnisotropicLevel;
-            importer.SaveAndReimport();
+            return true;
+        }
+
+        private static readonly string[] TextureExtensions = { ".vtf", ".vmt", ".tga", ".psd", ".png", ".jpg", ".bmp" };
+
+        /// <summary>
+        /// Source ignores the file ending written behind a texture name: "tv/snow.vmt" and "tv/snow.vtf" both mean the
+        /// texture tv/snow. Only real endings are cut, so names with dots in them stay whole.
+        /// </summary>
+        internal static string StripTextureExtension(string name)
+        {
+            if (!string.IsNullOrEmpty(name))
+                foreach (string extension in TextureExtensions)
+                    if (name.EndsWith(extension, StringComparison.OrdinalIgnoreCase)) return name.Substring(0, name.Length - extension.Length);
+            return name;
         }
 
         public static string FindMaterialsDirectory(string filePath)
@@ -984,7 +1082,7 @@ namespace MdlUnityImporter
         /// Converts a VMT's named $envmap cubemap VTF into a six-face strip (+X -X +Y -Y +Z -Z, in Source
         /// world space) that Unity imports as a Cubemap: EXR for HDR cubemaps, PNG otherwise.
         /// </summary>
-        private static void ImportEnvmapCube(string fullSourceVmt, string actualRoot, List<string> materialRoots, string value,
+        internal static void ImportEnvmapCube(string fullSourceVmt, string actualRoot, List<string> materialRoots, string value,
             string destinationMaterialsAssetPath, string projectRoot, Dictionary<string, SourceTextureUsage> imported)
         {
             string cubeName = SourceVmtImporter.SourceEnvCubeName(value);
@@ -1073,7 +1171,7 @@ namespace MdlUnityImporter
             return value == "1" || string.Equals(value, "true", StringComparison.OrdinalIgnoreCase);
         }
 
-        private static bool LooksLikeTextureParameter(string key, string value)
+        internal static bool LooksLikeTextureParameter(string key, string value)
         {
             if (string.IsNullOrWhiteSpace(key) || string.IsNullOrWhiteSpace(value))
                 return false;
@@ -1102,7 +1200,7 @@ namespace MdlUnityImporter
             return false;
         }
 
-        private static SourceTextureUsage GuessTextureUsage(string key)
+        internal static SourceTextureUsage GuessTextureUsage(string key)
         {
             string k = (key ?? "").ToLowerInvariant();
             if (k.Contains("bump") || k.Contains("normal"))
@@ -1420,7 +1518,8 @@ namespace MdlUnityImporter
         {
             if (string.IsNullOrWhiteSpace(value)) return null;
             string relative = value.Trim().Trim('"').Replace('\\', '/').TrimStart('/');
-            if (relative.EndsWith(extension, StringComparison.OrdinalIgnoreCase)) relative = relative.Substring(0, relative.Length - extension.Length);
+            if (extension == ".vtf") relative = StripTextureExtension(relative);
+            else if (relative.EndsWith(extension, StringComparison.OrdinalIgnoreCase)) relative = relative.Substring(0, relative.Length - extension.Length);
             string[] parts = relative.Split('/');
             for (int i = 0; i < parts.Length; i++)
                 if (parts[i] == ".." || parts[i] == "." || parts[i].IndexOf(':') >= 0) return null;

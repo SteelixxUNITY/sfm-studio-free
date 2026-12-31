@@ -418,6 +418,47 @@ namespace MdlUnityImporter
             }
         }
 
+        /// <summary>On/off row: name and what it does on the left, switch on the right. Click anywhere on it.</summary>
+        public static bool Switch(string label, bool value, string description = null, string tooltip = null)
+        {
+            Ensure();
+            bool tall = !string.IsNullOrEmpty(description);
+            Rect row = GUILayoutUtility.GetRect(0f, tall ? 38f : 26f, GUILayout.ExpandWidth(true));
+            row.xMin += EditorGUI.indentLevel * 14f;
+            bool hover = GUI.enabled && row.Contains(Event.current.mousePosition);
+            float middle = row.y + row.height * 0.5f;
+            if (Event.current.type == EventType.Repaint)
+            {
+                EditorGUI.DrawRect(row, hover ? new Color(0.26f, 0.26f, 0.26f) : new Color(0.19f, 0.19f, 0.19f));
+                Outline(row, Line, 1f);
+                Color on = GUI.enabled ? Gold : GoldDark;
+                if (value) EditorGUI.DrawRect(new Rect(row.x + 1f, row.y + 1f, 2f, row.height - 2f), on);
+
+                Rect track = new Rect(row.xMax - 44f, middle - 7f, 34f, 14f);
+                EditorGUI.DrawRect(new Rect(track.x - 1f, track.y - 1f, track.width + 2f, track.height + 2f), Line);
+                EditorGUI.DrawRect(track, value ? on : new Color(0.10f, 0.105f, 0.11f));
+                Rect knob = new Rect(value ? track.xMax - 13f : track.x + 1f, track.y + 1f, 12f, 12f);
+                EditorGUI.DrawRect(knob, GUI.enabled ? new Color(0.92f, 0.92f, 0.9f) : new Color(0.5f, 0.5f, 0.5f));
+            }
+            GUIStyle labelStyle = value ? RowNameSelected : RowName;
+            float textWidth = row.width - 64f;
+            GUI.Label(new Rect(row.x + 10f, tall ? row.y + 2f : row.y, textWidth, tall ? 18f : row.height), new GUIContent(label, tooltip ?? description), labelStyle);
+            if (tall)
+            {
+                GUIStyle small = new GUIStyle(Caption) { wordWrap = false, clipping = TextClipping.Clip };
+                GUI.Label(new Rect(row.x + 10f, row.y + 18f, textWidth, 16f), new GUIContent(description, description), small);
+            }
+            if (GUI.enabled && Event.current.type == EventType.MouseDown && Event.current.button == 0 && row.Contains(Event.current.mousePosition))
+            {
+                value = !value;
+                GUI.changed = true;
+                GUI.FocusControl(null);
+                Event.current.Use();
+            }
+            GUILayout.Space(2f);
+            return value;
+        }
+
         public static void EndSection()
         {
             EditorGUILayout.EndVertical();

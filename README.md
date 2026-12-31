@@ -40,7 +40,7 @@ SFM Studio updates itself from this repo's releases.
 | DMX sessions and BSP maps | | ✅ |
 | SFM look: fog, AO, scene FX | | ✅ |
 
-**Upgrade to Pro:** buy a key (**$10**, one PC) on [Ko-fi](https://ko-fi.com/s/4b9a206eaa). In Unity open **Tools > SFM > Activate SFM Studio Pro**, paste the key and click **Activate**. SFM Studio downloads and installs Pro by itself, and keeps it updated.
+**Upgrade to Pro:** buy a key (**$10**, one PC) on [Ko-fi](https://ko-fi.com/s/4b9a206eaa). In Unity open **Tools > SFM > Activate SFM Studio Pro**, paste the key and click **Activate**. SFM Studio downloads and installs Pro by itself, and keeps it updated. Your key doesn't expire. To move to a new PC, click **Sign out** in the same window on the old one first.
 
 ## Terms
 
